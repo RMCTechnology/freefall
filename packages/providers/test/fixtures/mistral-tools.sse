@@ -1,0 +1,6 @@
+data: {"id":"9a1b2c","object":"chat.completion.chunk","created":1765900200,"model":"mistral-small-latest","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]}
+
+data: {"id":"9a1b2c","object":"chat.completion.chunk","created":1765900200,"model":"mistral-small-latest","choices":[{"index":0,"delta":{"tool_calls":[{"id":"D681PevKs","function":{"name":"act","arguments":"{\"type\": \"wait\", \"ms\": 250}"}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":640,"total_tokens":661,"completion_tokens":21}}
+
+data: [DONE]
+

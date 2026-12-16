@@ -1,0 +1,6 @@
+data: {"candidates": [{"content": {"parts": [{"text": "Açıyorum, "}],"role": "model"},"index": 0}],"usageMetadata": {"promptTokenCount": 1530,"totalTokenCount": 1530},"modelVersion": "gemini-test","responseId": "r1"}
+
+data: {"candidates": [{"content": {"parts": [{"text": "Safari başlatılıyor."}],"role": "model"},"index": 0}],"usageMetadata": {"promptTokenCount": 1530,"candidatesTokenCount": 9,"totalTokenCount": 1539},"modelVersion": "gemini-test","responseId": "r1"}
+
+data: {"candidates": [{"content": {"parts": [{"functionCall": {"name": "act","args": {"type": "launch","bundleId": "com.apple.Safari"}}},{"functionCall": {"id": "fc-given-id","name": "act","args": {"type": "settle"}}}],"role": "model"},"finishReason": "STOP","index": 0}],"usageMetadata": {"promptTokenCount": 1530,"candidatesTokenCount": 41,"totalTokenCount": 1611,"cachedContentTokenCount": 1024,"thoughtsTokenCount": 40},"modelVersion": "gemini-test","responseId": "r1"}
+

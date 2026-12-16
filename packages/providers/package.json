@@ -1,0 +1,18 @@
+{
+  "name": "@freefall/providers",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Provider-neutral adapters for planner LLMs, guard models, speech-to-text and text-to-speech (cloud, EU-hosted, on-prem).",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@freefall/protocol": "workspace:*",
+    "zod": "^4.6.7"
+  }
+}

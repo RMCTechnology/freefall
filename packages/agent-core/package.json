@@ -1,0 +1,21 @@
+{
+  "name": "@freefall/agent-core",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Session orchestrator: planner loop, guard and confirmation gating, barge-in replanning and settle-aware execution.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@freefall/perception": "workspace:*",
+    "@freefall/protocol": "workspace:*",
+    "@freefall/providers": "workspace:*",
+    "@freefall/safety": "workspace:*",
+    "zod": "^4.6.7"
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "name": "com.rmctechnology.freefall",
+  "description": "Freefall bridge between the browser extension and the Freefall macOS app",
+  "path": "__HOST_PATH__",
+  "type": "stdio",
+  "allowed_origins": ["chrome-extension://__EXTENSION_ID__/"]
+}

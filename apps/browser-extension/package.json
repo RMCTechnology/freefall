@@ -1,0 +1,27 @@
+{
+  "name": "@freefall/browser-extension",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Chrome/Safari extension that exposes page structure (DOM) and acts on elements directly.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build": "tsx scripts/build.ts",
+    "build:safari": "tsx scripts/build.ts --target safari",
+    "build:dev": "tsx scripts/build.ts --dev"
+  },
+  "dependencies": {
+    "@freefall/protocol": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.3.10",
+    "@types/jsdom": "^30.0.0",
+    "esbuild": "^0.28.2",
+    "jsdom": "^31.3.0"
+  }
+}

@@ -1,0 +1,15 @@
+**/node_modules
+**/dist
+**/.build
+**/data
+.git
+.github
+infra
+docs
+apps
+eval
+**/*.md
+**/.env*
+**/*.pem
+**/*.key
+**/*.sqlite*

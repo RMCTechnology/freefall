@@ -1,0 +1,32 @@
+{
+  "name": "@freefall/gateway",
+  "version": "0.1.0",
+  "private": true,
+  "description": "WebSocket gateway for the macOS client and browser extension, plus the admin HTTP API.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "start": "tsx src/server.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@freefall/agent-core": "workspace:*",
+    "@freefall/billing": "workspace:*",
+    "@freefall/history": "workspace:*",
+    "@freefall/perception": "workspace:*",
+    "@freefall/protocol": "workspace:*",
+    "@freefall/providers": "workspace:*",
+    "@freefall/recipes": "workspace:*",
+    "@freefall/safety": "workspace:*",
+    "@freefall/telemetry": "workspace:*",
+    "@freefall/voice": "workspace:*",
+    "ws": "^8.23.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.18.2"
+  }
+}

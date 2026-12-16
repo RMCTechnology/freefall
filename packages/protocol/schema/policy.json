@@ -1,0 +1,141 @@
+{
+  "$id": "https://schemas.freefall.rmc.technology/protocol/policy.json",
+  "title": "policy",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "workspaceId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "appAllowlist": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 255,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9.\\-_]*$"
+      }
+    },
+    "appBlocklist": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 255,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9.\\-_]*$"
+      }
+    },
+    "confirmation": {
+      "default": {
+        "defaultMode": "countdown",
+        "defaultSeconds": 3,
+        "overrides": []
+      },
+      "type": "object",
+      "properties": {
+        "defaultMode": {
+          "default": "countdown",
+          "type": "string",
+          "enum": [
+            "countdown",
+            "explicit"
+          ]
+        },
+        "defaultSeconds": {
+          "default": 3,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 30
+        },
+        "overrides": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "riskCategory": {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "send",
+                  "submit",
+                  "delete",
+                  "purchase",
+                  "publish",
+                  "settings_change",
+                  "credential",
+                  "payment"
+                ]
+              },
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "countdown",
+                  "explicit"
+                ]
+              },
+              "seconds": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 30
+              }
+            },
+            "required": [
+              "riskCategory",
+              "mode",
+              "seconds"
+            ]
+          }
+        }
+      }
+    },
+    "allowScripts": {
+      "default": true,
+      "type": "boolean"
+    },
+    "allowFrameStreaming": {
+      "default": true,
+      "type": "boolean"
+    },
+    "retention": {
+      "default": {
+        "historyDays": 30,
+        "auditDays": 365
+      },
+      "type": "object",
+      "properties": {
+        "historyDays": {
+          "default": 30,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3650
+        },
+        "auditDays": {
+          "default": 365,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3650
+        }
+      }
+    },
+    "updatedAt": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991,
+      "description": "Unix epoch milliseconds (UTC)"
+    },
+    "updatedBy": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    }
+  },
+  "required": [
+    "workspaceId",
+    "updatedAt"
+  ]
+}

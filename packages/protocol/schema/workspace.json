@@ -1,0 +1,352 @@
+{
+  "$id": "https://schemas.freefall.rmc.technology/protocol/workspace.json",
+  "title": "workspace",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "plan": {
+      "type": "string",
+      "enum": [
+        "personal",
+        "pro",
+        "business",
+        "enterprise"
+      ]
+    },
+    "region": {
+      "type": "string",
+      "enum": [
+        "uk",
+        "eu",
+        "tr",
+        "us"
+      ]
+    },
+    "modelConfig": {
+      "type": "object",
+      "properties": {
+        "planner": {
+          "type": "object",
+          "properties": {
+            "provider": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "model": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "hosting": {
+              "default": "cloud",
+              "type": "string",
+              "enum": [
+                "cloud",
+                "eu_hosted",
+                "on_prem",
+                "on_device"
+              ]
+            },
+            "endpoint": {
+              "type": "string",
+              "format": "uri"
+            },
+            "region": {
+              "type": "string",
+              "enum": [
+                "uk",
+                "eu",
+                "tr",
+                "us"
+              ]
+            },
+            "apiKeyEnv": {
+              "type": "string",
+              "pattern": "^[A-Z][A-Z0-9_]*$"
+            }
+          },
+          "required": [
+            "provider",
+            "model"
+          ]
+        },
+        "guard": {
+          "type": "object",
+          "properties": {
+            "provider": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "model": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "hosting": {
+              "default": "cloud",
+              "type": "string",
+              "enum": [
+                "cloud",
+                "eu_hosted",
+                "on_prem",
+                "on_device"
+              ]
+            },
+            "endpoint": {
+              "type": "string",
+              "format": "uri"
+            },
+            "region": {
+              "type": "string",
+              "enum": [
+                "uk",
+                "eu",
+                "tr",
+                "us"
+              ]
+            },
+            "apiKeyEnv": {
+              "type": "string",
+              "pattern": "^[A-Z][A-Z0-9_]*$"
+            }
+          },
+          "required": [
+            "provider",
+            "model"
+          ]
+        },
+        "voice": {
+          "type": "object",
+          "properties": {
+            "provider": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "model": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "hosting": {
+              "default": "cloud",
+              "type": "string",
+              "enum": [
+                "cloud",
+                "eu_hosted",
+                "on_prem",
+                "on_device"
+              ]
+            },
+            "endpoint": {
+              "type": "string",
+              "format": "uri"
+            },
+            "region": {
+              "type": "string",
+              "enum": [
+                "uk",
+                "eu",
+                "tr",
+                "us"
+              ]
+            },
+            "apiKeyEnv": {
+              "type": "string",
+              "pattern": "^[A-Z][A-Z0-9_]*$"
+            }
+          },
+          "required": [
+            "provider",
+            "model"
+          ]
+        },
+        "tts": {
+          "type": "object",
+          "properties": {
+            "provider": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "model": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "hosting": {
+              "default": "cloud",
+              "type": "string",
+              "enum": [
+                "cloud",
+                "eu_hosted",
+                "on_prem",
+                "on_device"
+              ]
+            },
+            "endpoint": {
+              "type": "string",
+              "format": "uri"
+            },
+            "region": {
+              "type": "string",
+              "enum": [
+                "uk",
+                "eu",
+                "tr",
+                "us"
+              ]
+            },
+            "apiKeyEnv": {
+              "type": "string",
+              "pattern": "^[A-Z][A-Z0-9_]*$"
+            }
+          },
+          "required": [
+            "provider",
+            "model"
+          ]
+        },
+        "injection": {
+          "type": "object",
+          "properties": {
+            "provider": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "model": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "hosting": {
+              "default": "cloud",
+              "type": "string",
+              "enum": [
+                "cloud",
+                "eu_hosted",
+                "on_prem",
+                "on_device"
+              ]
+            },
+            "endpoint": {
+              "type": "string",
+              "format": "uri"
+            },
+            "region": {
+              "type": "string",
+              "enum": [
+                "uk",
+                "eu",
+                "tr",
+                "us"
+              ]
+            },
+            "apiKeyEnv": {
+              "type": "string",
+              "pattern": "^[A-Z][A-Z0-9_]*$"
+            }
+          },
+          "required": [
+            "provider",
+            "model"
+          ]
+        },
+        "vision": {
+          "type": "object",
+          "properties": {
+            "provider": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "model": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "hosting": {
+              "default": "cloud",
+              "type": "string",
+              "enum": [
+                "cloud",
+                "eu_hosted",
+                "on_prem",
+                "on_device"
+              ]
+            },
+            "endpoint": {
+              "type": "string",
+              "format": "uri"
+            },
+            "region": {
+              "type": "string",
+              "enum": [
+                "uk",
+                "eu",
+                "tr",
+                "us"
+              ]
+            },
+            "apiKeyEnv": {
+              "type": "string",
+              "pattern": "^[A-Z][A-Z0-9_]*$"
+            }
+          },
+          "required": [
+            "provider",
+            "model"
+          ]
+        }
+      },
+      "required": [
+        "planner",
+        "guard",
+        "voice"
+      ]
+    },
+    "defaultLocale": {
+      "default": "auto",
+      "type": "string",
+      "enum": [
+        "en",
+        "tr",
+        "auto"
+      ]
+    },
+    "createdAt": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991,
+      "description": "Unix epoch milliseconds (UTC)"
+    },
+    "updatedAt": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991,
+      "description": "Unix epoch milliseconds (UTC)"
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "plan",
+    "region",
+    "modelConfig",
+    "createdAt",
+    "updatedAt"
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "name": "@freefall/protocol",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Binding wire and domain contracts for Freefall: zod schemas, inferred TypeScript types, binary media framing and JSON Schema export.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./fixtures": "./src/fixtures.ts",
+    "./schema/*": "./schema/*"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "schema": "tsx scripts/generate-schema.ts",
+    "schema:check": "tsx scripts/generate-schema.ts --check"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  }
+}

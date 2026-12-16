@@ -1,0 +1,90 @@
+{
+  "$id": "https://schemas.freefall.rmc.technology/protocol/telemetry-span.json",
+  "title": "telemetry-span",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "traceId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "spanId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "parentSpanId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "startedAt": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991,
+      "description": "Unix epoch milliseconds (UTC)"
+    },
+    "durationMs": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Duration in milliseconds"
+    },
+    "durations": {
+      "default": {},
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "type": "number",
+        "minimum": 0,
+        "description": "Duration in milliseconds"
+      }
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "ok",
+        "error"
+      ]
+    },
+    "sessionId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "workspaceId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "attributes": {
+      "default": {},
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "type": [
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    }
+  },
+  "required": [
+    "traceId",
+    "spanId",
+    "name",
+    "startedAt",
+    "durationMs",
+    "status"
+  ]
+}

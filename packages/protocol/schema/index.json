@@ -1,0 +1,23 @@
+{
+  "protocolVersion": "1.0",
+  "schemas": [
+    "client-message.json",
+    "server-message.json",
+    "extension-to-client-message.json",
+    "client-to-extension-message.json",
+    "action.json",
+    "target.json",
+    "ax-snapshot.json",
+    "ax-diff.json",
+    "dom-snapshot.json",
+    "frame-meta.json",
+    "workspace.json",
+    "policy.json",
+    "seat.json",
+    "usage-summary.json",
+    "audit-record.json",
+    "session-log-entry.json",
+    "recipe.json",
+    "telemetry-span.json"
+  ]
+}

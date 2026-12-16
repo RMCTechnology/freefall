@@ -1,0 +1,38 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build output
+dist/
+build/
+coverage/
+*.tsbuildinfo
+
+# Swift
+apps/macos/.build/
+apps/macos/.swiftpm/
+apps/macos/Package.resolved
+*.xcodeproj/xcuserdata/
+DerivedData/
+
+# Env and secrets (never commit)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+credentials.json
+
+# Runtime data (screen frames and audio are never persisted; keep local stores out of git)
+data/
+*.sqlite
+*.sqlite3
+*.db
+eval/results/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.log

@@ -1,0 +1,305 @@
+{
+  "$id": "https://schemas.freefall.rmc.technology/protocol/ax-diff.json",
+  "title": "ax-diff",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "snapshotId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "baseSnapshotId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "app": {
+      "type": "object",
+      "properties": {
+        "bundleId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9.\\-_]*$"
+        },
+        "name": {
+          "type": "string"
+        },
+        "pid": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "windowTitle": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "bundleId",
+        "name",
+        "pid"
+      ]
+    },
+    "focusedRef": {
+      "type": "string",
+      "pattern": "^e[0-9]+$"
+    },
+    "changes": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "op": {
+                "type": "string",
+                "const": "add"
+              },
+              "parentRef": {
+                "type": "string",
+                "pattern": "^e[0-9]+$"
+              },
+              "index": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "node": {
+                "$ref": "#/$defs/AXNode"
+              }
+            },
+            "required": [
+              "op",
+              "parentRef",
+              "node"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "op": {
+                "type": "string",
+                "const": "remove"
+              },
+              "ref": {
+                "type": "string",
+                "pattern": "^e[0-9]+$"
+              }
+            },
+            "required": [
+              "op",
+              "ref"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "op": {
+                "type": "string",
+                "const": "update"
+              },
+              "ref": {
+                "type": "string",
+                "pattern": "^e[0-9]+$"
+              },
+              "patch": {
+                "type": "object",
+                "properties": {
+                  "role": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "subrole": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "value": {
+                    "type": "string",
+                    "maxLength": 2000
+                  },
+                  "valueTruncated": {
+                    "type": "boolean"
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "placeholder": {
+                    "type": "string"
+                  },
+                  "identifier": {
+                    "type": "string"
+                  },
+                  "frame": {
+                    "type": "object",
+                    "properties": {
+                      "x": {
+                        "type": "number"
+                      },
+                      "y": {
+                        "type": "number"
+                      },
+                      "w": {
+                        "type": "number",
+                        "minimum": 0
+                      },
+                      "h": {
+                        "type": "number",
+                        "minimum": 0
+                      }
+                    },
+                    "required": [
+                      "x",
+                      "y",
+                      "w",
+                      "h"
+                    ]
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "focused": {
+                    "type": "boolean"
+                  },
+                  "selected": {
+                    "type": "boolean"
+                  },
+                  "expanded": {
+                    "type": "boolean"
+                  },
+                  "secure": {
+                    "type": "boolean"
+                  },
+                  "actions": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "required": [
+              "op",
+              "ref",
+              "patch"
+            ]
+          }
+        ]
+      }
+    },
+    "capturedAt": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991,
+      "description": "Unix epoch milliseconds (UTC)"
+    }
+  },
+  "required": [
+    "snapshotId",
+    "baseSnapshotId",
+    "changes",
+    "capturedAt"
+  ],
+  "$defs": {
+    "AXNode": {
+      "type": "object",
+      "properties": {
+        "ref": {
+          "type": "string",
+          "pattern": "^e[0-9]+$"
+        },
+        "role": {
+          "type": "string",
+          "minLength": 1
+        },
+        "subrole": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "valueTruncated": {
+          "type": "boolean"
+        },
+        "description": {
+          "type": "string"
+        },
+        "placeholder": {
+          "type": "string"
+        },
+        "identifier": {
+          "type": "string"
+        },
+        "frame": {
+          "type": "object",
+          "properties": {
+            "x": {
+              "type": "number"
+            },
+            "y": {
+              "type": "number"
+            },
+            "w": {
+              "type": "number",
+              "minimum": 0
+            },
+            "h": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "x",
+            "y",
+            "w",
+            "h"
+          ]
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "focused": {
+          "type": "boolean"
+        },
+        "selected": {
+          "type": "boolean"
+        },
+        "expanded": {
+          "type": "boolean"
+        },
+        "secure": {
+          "type": "boolean"
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AXNode"
+          }
+        }
+      },
+      "required": [
+        "ref",
+        "role",
+        "frame",
+        "enabled",
+        "focused",
+        "secure",
+        "actions",
+        "children"
+      ]
+    }
+  }
+}

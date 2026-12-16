@@ -1,0 +1,84 @@
+{
+  "$id": "https://schemas.freefall.rmc.technology/protocol/session-log-entry.json",
+  "title": "session-log-entry",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "sessionId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "workspaceId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "userId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "at": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991,
+      "description": "Unix epoch milliseconds (UTC)"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "instruction",
+        "agent_say",
+        "plan",
+        "action",
+        "outcome",
+        "confirmation",
+        "veto",
+        "injection_alert",
+        "takeover",
+        "note"
+      ]
+    },
+    "text": {
+      "type": "string",
+      "maxLength": 4000
+    },
+    "lang": {
+      "type": "string",
+      "enum": [
+        "en",
+        "tr"
+      ]
+    },
+    "actionId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "ok",
+        "failed",
+        "blocked",
+        "cancelled",
+        "timeout"
+      ]
+    }
+  },
+  "required": [
+    "id",
+    "sessionId",
+    "workspaceId",
+    "userId",
+    "at",
+    "kind",
+    "text"
+  ]
+}

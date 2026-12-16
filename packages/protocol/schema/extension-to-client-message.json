@@ -1,0 +1,504 @@
+{
+  "$id": "https://schemas.freefall.rmc.technology/protocol/extension-to-client-message.json",
+  "title": "extension-to-client-message",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "bridge.hello"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "ts": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Unix epoch milliseconds (UTC)"
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "ack": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "browser": {
+              "type": "string",
+              "enum": [
+                "chrome",
+                "safari",
+                "edge",
+                "arc",
+                "other"
+              ]
+            },
+            "extensionVersion": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "pairingToken": {
+              "type": "string",
+              "minLength": 16
+            },
+            "pairingCode": {
+              "type": "string",
+              "pattern": "^[0-9]{6}$"
+            },
+            "clientNonce": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{22,128}$"
+            },
+            "tokenProof": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{43,128}$"
+            }
+          },
+          "required": [
+            "browser",
+            "extensionVersion"
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "seq",
+        "ts",
+        "payload"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "bridge.tab"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "ts": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Unix epoch milliseconds (UTC)"
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "ack": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "tabId": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "url": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "loading",
+                "complete"
+              ]
+            },
+            "windowId": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "requestId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "required": [
+            "tabId",
+            "url",
+            "title",
+            "status"
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "seq",
+        "ts",
+        "payload"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "observation.dom"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "ts": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Unix epoch milliseconds (UTC)"
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "ack": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "snapshot": {
+              "type": "object",
+              "properties": {
+                "snapshotId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "browser": {
+                  "type": "string",
+                  "enum": [
+                    "chrome",
+                    "safari",
+                    "edge",
+                    "arc",
+                    "other"
+                  ]
+                },
+                "tabId": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "url": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "viewport": {
+                  "type": "object",
+                  "properties": {
+                    "w": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "h": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "scrollX": {
+                      "type": "number"
+                    },
+                    "scrollY": {
+                      "type": "number"
+                    },
+                    "devicePixelRatio": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    }
+                  },
+                  "required": [
+                    "w",
+                    "h",
+                    "scrollX",
+                    "scrollY"
+                  ]
+                },
+                "viewportOrigin": {
+                  "type": "object",
+                  "properties": {
+                    "x": {
+                      "type": "number"
+                    },
+                    "y": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "x",
+                    "y"
+                  ]
+                },
+                "root": {
+                  "$ref": "#/$defs/DomNode"
+                },
+                "capturedAt": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991,
+                  "description": "Unix epoch milliseconds (UTC)"
+                },
+                "truncated": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "snapshotId",
+                "browser",
+                "tabId",
+                "url",
+                "title",
+                "viewport",
+                "root",
+                "capturedAt",
+                "truncated"
+              ]
+            },
+            "requestId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "required": [
+            "snapshot"
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "seq",
+        "ts",
+        "payload"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "action.result"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "ts": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Unix epoch milliseconds (UTC)"
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "ack": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "actionId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "ok",
+                "failed",
+                "blocked",
+                "cancelled",
+                "timeout"
+              ]
+            },
+            "error": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "target_not_found",
+                    "target_disabled",
+                    "target_offscreen",
+                    "secure_field",
+                    "app_blocked",
+                    "app_not_found",
+                    "menu_not_found",
+                    "permission_denied",
+                    "policy_denied",
+                    "user_takeover",
+                    "user_denied",
+                    "settle_timeout",
+                    "script_error",
+                    "extension_unavailable",
+                    "unsupported",
+                    "invalid_action",
+                    "internal"
+                  ]
+                },
+                "message": {
+                  "type": "string",
+                  "maxLength": 500
+                }
+              },
+              "required": [
+                "code",
+                "message"
+              ]
+            },
+            "latencyMs": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Duration in milliseconds"
+            },
+            "settledAt": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991,
+              "description": "Unix epoch milliseconds (UTC)"
+            },
+            "resolvedBy": {
+              "type": "string",
+              "enum": [
+                "ref",
+                "fallbackPoint",
+                "point",
+                "dom",
+                "none"
+              ]
+            }
+          },
+          "required": [
+            "actionId",
+            "status",
+            "latencyMs"
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "seq",
+        "ts",
+        "payload"
+      ]
+    }
+  ],
+  "$defs": {
+    "DomNode": {
+      "type": "object",
+      "properties": {
+        "ref": {
+          "type": "string",
+          "pattern": "^d[0-9]+$"
+        },
+        "tag": {
+          "type": "string",
+          "minLength": 1
+        },
+        "role": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "href": {
+          "type": "string"
+        },
+        "inputType": {
+          "type": "string"
+        },
+        "rect": {
+          "type": "object",
+          "properties": {
+            "x": {
+              "type": "number"
+            },
+            "y": {
+              "type": "number"
+            },
+            "w": {
+              "type": "number",
+              "minimum": 0
+            },
+            "h": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "x",
+            "y",
+            "w",
+            "h"
+          ]
+        },
+        "disabled": {
+          "type": "boolean"
+        },
+        "checked": {
+          "type": "boolean"
+        },
+        "editable": {
+          "type": "boolean"
+        },
+        "focused": {
+          "type": "boolean"
+        },
+        "redacted": {
+          "type": "boolean"
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DomNode"
+          }
+        }
+      },
+      "required": [
+        "ref",
+        "tag",
+        "rect",
+        "children"
+      ]
+    }
+  }
+}

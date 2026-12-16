@@ -1,0 +1,128 @@
+{
+  "$id": "https://schemas.freefall.rmc.technology/protocol/audit-record.json",
+  "title": "audit-record",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "workspaceId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "userId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "sessionId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "at": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991,
+      "description": "Unix epoch milliseconds (UTC)"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "session.started",
+        "session.ended",
+        "action.executed",
+        "action.failed",
+        "action.blocked",
+        "action.confirmed",
+        "action.denied",
+        "guard.veto",
+        "injection.alert",
+        "user.takeover",
+        "policy.changed",
+        "seat.changed",
+        "model_config.changed",
+        "history.deleted",
+        "recipe.saved",
+        "recipe.run",
+        "recipe.deleted",
+        "audit.exported"
+      ]
+    },
+    "actor": {
+      "type": "string",
+      "enum": [
+        "user",
+        "agent",
+        "admin",
+        "system"
+      ]
+    },
+    "summary": {
+      "type": "string",
+      "maxLength": 500
+    },
+    "actionId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "actionType": {
+      "type": "string"
+    },
+    "actionClass": {
+      "type": "string",
+      "enum": [
+        "read",
+        "reversible",
+        "irreversible"
+      ]
+    },
+    "riskCategory": {
+      "type": "string",
+      "enum": [
+        "none",
+        "send",
+        "submit",
+        "delete",
+        "purchase",
+        "publish",
+        "settings_change",
+        "credential",
+        "payment"
+      ]
+    },
+    "bundleId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 255,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9.\\-_]*$"
+    },
+    "metadata": {
+      "default": {},
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "type": [
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    }
+  },
+  "required": [
+    "id",
+    "workspaceId",
+    "at",
+    "kind",
+    "actor",
+    "summary"
+  ]
+}

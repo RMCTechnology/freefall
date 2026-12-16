@@ -1,0 +1,64 @@
+# Default values for the on-prem Freefall chart. Nothing here is a secret.
+
+gateway:
+  image:
+    repository: registry.example.internal/freefall/gateway
+    tag: "0.1.0"
+    pullPolicy: IfNotPresent
+  # Resume state lives in the gateway process, so run a single replica or route
+  # /v1/session stickily (see docs/DEPLOYMENT.md).
+  replicas: 1
+  region: eu            # FREEFALL_REGION: uk | eu | tr | us
+  enforceRegion: true
+  logLevel: info
+  # Extra non-secret environment variables (names from services/gateway/src/config.ts).
+  env:
+    FREEFALL_JWT_ISSUER: ""
+    FREEFALL_JWT_AUDIENCE: "freefall-gateway"
+    FREEFALL_CORS_ORIGINS: ""
+  # Name of an existing Secret holding any of: FREEFALL_JWT_HS256_SECRET,
+  # FREEFALL_JWT_RS256_PUBLIC_KEY, FREEFALL_OPERATOR_TOKEN, FREEFALL_METRICS_TOKEN,
+  # plus provider keys. Create it yourself (e.g. External Secrets, sealed secrets).
+  existingSecret: freefall-gateway-secrets
+  resources:
+    requests: { cpu: 500m, memory: 512Mi }
+    limits: { cpu: "2", memory: 2Gi }
+  persistence:
+    enabled: true
+    size: 5Gi
+    storageClassName: ""
+  # TLS 1.3 is terminated at the ingress by default.
+  tlsTerminatedAtProxy: true
+
+ingress:
+  enabled: true
+  className: nginx
+  host: freefall.example.internal
+  tlsSecretName: freefall-tls
+  # Long-lived WebSockets.
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    nginx.ingress.kubernetes.io/ssl-protocols: "TLSv1.3"
+
+# Optional model server: vLLM exposing an OpenAI-compatible API inside the cluster.
+modelServer:
+  enabled: false
+  image:
+    repository: vllm/vllm-openai
+    tag: "latest"   # pin to a reviewed version or mirror in your registry
+    pullPolicy: IfNotPresent
+  model: Qwen/Qwen2.5-7B-Instruct
+  maxModelLen: 16384
+  gpu: 1
+  resources: {}
+  cache:
+    size: 50Gi
+    storageClassName: ""
+  # Mirror weights internally so no model download leaves the network.
+  hfOfflineMode: false
+
+networkPolicy:
+  # Deny all egress from the gateway except DNS, the model server and the listed CIDRs.
+  enabled: true
+  extraEgressCIDRs: []

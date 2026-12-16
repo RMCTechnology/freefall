@@ -1,0 +1,129 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "freefall.name" . }}-gateway
+  labels:
+    {{- include "freefall.labels" . | nindent 4 }}
+    app.kubernetes.io/name: gateway
+spec:
+  serviceName: {{ include "freefall.name" . }}-gateway
+  replicas: {{ .Values.gateway.replicas }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: gateway
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        {{- include "freefall.labels" . | nindent 8 }}
+        app.kubernetes.io/name: gateway
+        app.kubernetes.io/instance: {{ .Release.Name }}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: gateway
+          image: "{{ .Values.gateway.image.repository }}:{{ .Values.gateway.image.tag }}"
+          imagePullPolicy: {{ .Values.gateway.image.pullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - { name: NODE_ENV, value: production }
+            - { name: PORT, value: "8080" }
+            - { name: FREEFALL_REGION, value: {{ .Values.gateway.region | quote }} }
+            - { name: FREEFALL_ENFORCE_REGION, value: {{ .Values.gateway.enforceRegion | quote }} }
+            - { name: LOG_LEVEL, value: {{ .Values.gateway.logLevel | quote }} }
+            - { name: FREEFALL_STORAGE, value: sqlite }
+            - { name: FREEFALL_DATA_DIR, value: /data }
+            - { name: FREEFALL_TLS_TERMINATED_AT_PROXY, value: {{ .Values.gateway.tlsTerminatedAtProxy | quote }} }
+            {{- range $k, $v := .Values.gateway.env }}
+            {{- if $v }}
+            - { name: {{ $k }}, value: {{ $v | quote }} }
+            {{- end }}
+            {{- end }}
+            {{- if .Values.modelServer.enabled }}
+            - { name: OPENAI_COMPATIBLE_BASE_URL, value: "http://{{ include "freefall.name" . }}-models:8000/v1" }
+            {{- end }}
+          envFrom:
+            - secretRef:
+                name: {{ .Values.gateway.existingSecret }}
+                optional: true
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 20
+            initialDelaySeconds: 10
+          resources:
+            {{- toYaml .Values.gateway.resources | nindent 12 }}
+          volumeMounts:
+            - { name: data, mountPath: /data }
+      {{- if not .Values.gateway.persistence.enabled }}
+      volumes:
+        - { name: data, emptyDir: {} }
+      {{- end }}
+  {{- if .Values.gateway.persistence.enabled }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- with .Values.gateway.persistence.storageClassName }}
+        storageClassName: {{ . | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.gateway.persistence.size }}
+  {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "freefall.name" . }}-gateway
+  labels:
+    {{- include "freefall.labels" . | nindent 4 }}
+spec:
+  selector:
+    app.kubernetes.io/name: gateway
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+    - { name: http, port: 80, targetPort: http }
+{{- if .Values.ingress.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "freefall.name" . }}-gateway
+  labels:
+    {{- include "freefall.labels" . | nindent 4 }}
+  {{- with .Values.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  tls:
+    - hosts: [{{ .Values.ingress.host | quote }}]
+      secretName: {{ .Values.ingress.tlsSecretName }}
+  rules:
+    - host: {{ .Values.ingress.host | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "freefall.name" . }}-gateway
+                port: { name: http }
+{{- end }}

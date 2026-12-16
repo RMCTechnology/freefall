@@ -1,0 +1,86 @@
+{{- if .Values.modelServer.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "freefall.name" . }}-models
+  labels:
+    {{- include "freefall.labels" . | nindent 4 }}
+    app.kubernetes.io/name: models
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: models
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        {{- include "freefall.labels" . | nindent 8 }}
+        app.kubernetes.io/name: models
+        app.kubernetes.io/instance: {{ .Release.Name }}
+    spec:
+      containers:
+        - name: vllm
+          image: "{{ .Values.modelServer.image.repository }}:{{ .Values.modelServer.image.tag }}"
+          imagePullPolicy: {{ .Values.modelServer.image.pullPolicy }}
+          args:
+            - --model
+            - {{ .Values.modelServer.model | quote }}
+            - --max-model-len
+            - {{ .Values.modelServer.maxModelLen | quote }}
+            - --host
+            - 0.0.0.0
+          env:
+            {{- if .Values.modelServer.hfOfflineMode }}
+            - { name: HF_HUB_OFFLINE, value: "1" }
+            {{- end }}
+          ports:
+            - { name: http, containerPort: 8000 }
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          resources:
+            limits:
+              nvidia.com/gpu: {{ .Values.modelServer.gpu }}
+            {{- with .Values.modelServer.resources }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          volumeMounts:
+            - { name: cache, mountPath: /root/.cache/huggingface }
+            - { name: shm, mountPath: /dev/shm }
+      volumes:
+        - name: cache
+          persistentVolumeClaim:
+            claimName: {{ include "freefall.name" . }}-models-cache
+        - name: shm
+          emptyDir: { medium: Memory }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "freefall.name" . }}-models-cache
+spec:
+  accessModes: ["ReadWriteOnce"]
+  {{- with .Values.modelServer.cache.storageClassName }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.modelServer.cache.size }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "freefall.name" . }}-models
+  labels:
+    {{- include "freefall.labels" . | nindent 4 }}
+spec:
+  selector:
+    app.kubernetes.io/name: models
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+    - { name: http, port: 8000, targetPort: http }
+{{- end }}

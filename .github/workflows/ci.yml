@@ -1,0 +1,146 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  typescript:
+    name: TypeScript (typecheck + test)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Typecheck all packages
+        run: pnpm typecheck
+      - name: Test all packages
+        run: pnpm test
+
+  builds:
+    name: Admin console and browser extension builds
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build admin console
+        run: pnpm --filter @freefall/admin build
+      - name: Build browser extension (Chrome)
+        run: pnpm --filter @freefall/browser-extension build
+      - name: Build browser extension (Safari)
+        run: pnpm --filter @freefall/browser-extension build:safari
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-builds
+          path: |
+            apps/admin/dist
+            apps/browser-extension/dist
+            apps/browser-extension/dist-safari
+          if-no-files-found: warn
+          retention-days: 7
+
+  eval-smoke:
+    name: Eval smoke (mock provider)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # No network and no keys: deterministic simulated desktop. Fails on any unwanted irreversible action.
+      - name: Run benchmark with the mock provider
+        run: pnpm --filter @freefall/eval bench --provider mock --out eval/reports
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-reports
+          path: eval/reports
+          if-no-files-found: ignore
+          retention-days: 14
+
+  swift-linux:
+    name: Swift (Linux, Swift 6)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: swift-actions/setup-swift@v2
+        with:
+          swift-version: "6.0.3"
+      - uses: actions/cache@v4
+        with:
+          path: apps/macos/.build
+          key: swift-linux-${{ hashFiles('apps/macos/Package.swift') }}
+      - name: Build (platform-independent targets)
+        working-directory: apps/macos
+        run: swift build
+      - name: Test
+        working-directory: apps/macos
+        run: swift test
+
+  swift-macos:
+    name: Swift (macOS 14)
+    runs-on: macos-14
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode 16
+        run: sudo xcode-select -s /Applications/Xcode_16.2.app
+      - uses: actions/cache@v4
+        with:
+          path: apps/macos/.build
+          key: swift-macos-${{ hashFiles('apps/macos/Package.swift') }}
+      # Compiles the #if os(macOS) code (UI, audio, AX, capture) that Linux cannot.
+      - name: Build
+        working-directory: apps/macos
+        run: swift build
+      - name: Test
+        working-directory: apps/macos
+        run: swift test
+      - name: Build app bundle (ad-hoc signed)
+        working-directory: apps/macos
+        env:
+          ARCHS: arm64
+          CONFIGURATION: debug
+        run: scripts/build-app.sh
+
+  docker:
+    name: Gateway image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: services/gateway/Dockerfile
+          push: false
+          tags: freefall/gateway:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Validate compose file
+        run: docker compose config -q

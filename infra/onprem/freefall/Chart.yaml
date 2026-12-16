@@ -1,0 +1,6 @@
+apiVersion: v2
+name: freefall
+description: Freefall enterprise on-prem gateway with an optional OpenAI-compatible model server (vLLM)
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

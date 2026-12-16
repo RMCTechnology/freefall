@@ -1,0 +1,16 @@
+# Copy to terraform.tfvars. Contains identifiers only, never secret values.
+vpc_id             = "vpc-0123456789abcdef0"
+public_subnet_ids  = ["subnet-aaaa", "subnet-bbbb"]
+private_subnet_ids = ["subnet-cccc", "subnet-dddd"]
+certificate_arn    = "arn:aws:acm:eu-west-2:111111111111:certificate/00000000-0000-0000-0000-000000000000"
+image              = "111111111111.dkr.ecr.eu-west-2.amazonaws.com/freefall/gateway:0.1.0"
+secret_arns = {
+  FREEFALL_JWT_HS256_SECRET = "arn:aws:secretsmanager:eu-west-2:111111111111:secret:freefall/jwt-AbCdEf"
+  FREEFALL_OPERATOR_TOKEN   = "arn:aws:secretsmanager:eu-west-2:111111111111:secret:freefall/operator-AbCdEf"
+  FREEFALL_METRICS_TOKEN    = "arn:aws:secretsmanager:eu-west-2:111111111111:secret:freefall/metrics-AbCdEf"
+}
+environment = {
+  FREEFALL_JWT_ISSUER   = "https://login.example.com"
+  FREEFALL_JWT_AUDIENCE = "freefall-gateway"
+  FREEFALL_CORS_ORIGINS = "https://admin.example.com"
+}

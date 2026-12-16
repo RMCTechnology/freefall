@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Hardened-runtime entitlements for the Developer ID build (notarized, not
+  sandboxed: Accessibility control, event taps and global hotkeys are not
+  available to sandboxed apps). Least privilege (NFR-09): only microphone
+  input and Apple Events are requested; no JIT, no unsigned memory, no
+  library-validation exception, no camera, no network server.
+  Accessibility, Input Monitoring and Screen Recording are TCC permissions
+  granted by the user in System Settings and need no entitlement.
+-->
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.device.audio-input</key>
+	<true/>
+	<key>com.apple.security.automation.apple-events</key>
+	<true/>
+</dict>
+</plist>

@@ -1,0 +1,3 @@
+/* macOS izin istemlerinde gösterilen kullanım açıklamaları (Türkçe). */
+"NSMicrophoneUsageDescription" = "Freefall, sözlü talimat verebilmeniz için oturum sırasında sesinizi dinler. Ses kaydedilmez veya saklanmaz.";
+"NSAppleEventsUsageDescription" = "Freefall, diğer uygulamalarda otomasyon adımlarını (AppleScript veya Kestirmeler gibi) yalnızca oturum sırasında siz istediğinizde ve çalışma alanınız betiklere izin verdiğinde çalıştırır.";

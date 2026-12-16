@@ -1,0 +1,856 @@
+[
+  {
+    "type": "session.start",
+    "seq": 0,
+    "ts": 1797415200000,
+    "payload": {
+      "protocolVersion": "1.0",
+      "authToken": "dev.test-token",
+      "workspaceId": "ws_demo",
+      "locale": "auto",
+      "mode": "act",
+      "client": {
+        "platform": "macos",
+        "appVersion": "0.1.0",
+        "osVersion": "14.6",
+        "display": {
+          "w": 1440,
+          "h": 900,
+          "scale": 2
+        }
+      },
+      "capabilities": {
+        "accessibility": true,
+        "screenRecording": true,
+        "microphone": true,
+        "browserExtension": {
+          "available": true,
+          "browsers": [
+            "chrome"
+          ]
+        },
+        "axDiff": true,
+        "audioOutput": true,
+        "overlays": true,
+        "scripts": true,
+        "maxFps": 10
+      },
+      "appPolicy": {
+        "appAllowlist": [],
+        "appBlocklist": [
+          "com.1password.1password"
+        ]
+      }
+    }
+  },
+  {
+    "type": "session.start",
+    "seq": 0,
+    "ts": 1797415200000,
+    "payload": {
+      "protocolVersion": "1.0",
+      "authToken": "dev.other-token",
+      "workspaceId": "ws_demo",
+      "locale": "tr",
+      "mode": "teach",
+      "client": {
+        "platform": "macos",
+        "appVersion": "0.2.0",
+        "osVersion": "15.1"
+      },
+      "capabilities": {
+        "accessibility": false,
+        "screenRecording": false,
+        "microphone": true,
+        "browserExtension": {
+          "available": false,
+          "browsers": []
+        },
+        "axDiff": false,
+        "audioOutput": true,
+        "overlays": true,
+        "scripts": false,
+        "maxFps": 4
+      },
+      "appPolicy": {
+        "appAllowlist": [
+          "com.apple.mail",
+          "com.google.Chrome"
+        ],
+        "appBlocklist": []
+      }
+    }
+  },
+  {
+    "type": "session.resume",
+    "seq": 0,
+    "ts": 1797415200000,
+    "payload": {
+      "resumeToken": "rt_7",
+      "lastSeq": 118
+    }
+  },
+  {
+    "type": "text.input",
+    "seq": 1,
+    "ts": 1797415200001,
+    "sessionId": "sess_fixture",
+    "ack": 0,
+    "payload": {
+      "utteranceId": "u1",
+      "text": "Reply to Ayşe and say I'll call tomorrow"
+    }
+  },
+  {
+    "type": "audio.control",
+    "seq": 2,
+    "ts": 1797415200002,
+    "sessionId": "sess_fixture",
+    "ack": 0,
+    "payload": {
+      "event": "vad.start",
+      "utteranceId": "u2",
+      "streamId": 2,
+      "at": 1797415200005
+    }
+  },
+  {
+    "type": "audio.control",
+    "seq": 3,
+    "ts": 1797415200003,
+    "sessionId": "sess_fixture",
+    "ack": 0,
+    "payload": {
+      "event": "mute",
+      "at": 1797415200006
+    }
+  },
+  {
+    "type": "observation.ax",
+    "seq": 4,
+    "ts": 1797415200004,
+    "sessionId": "sess_fixture",
+    "ack": 0,
+    "payload": {
+      "kind": "snapshot",
+      "snapshot": {
+        "snapshotId": "ax-1",
+        "app": {
+          "bundleId": "com.apple.mail",
+          "name": "Mail",
+          "pid": 4242,
+          "windowTitle": "New Message"
+        },
+        "focusedRef": "e3",
+        "root": {
+          "ref": "e1",
+          "role": "AXWindow",
+          "label": "New Message",
+          "frame": {
+            "x": 200,
+            "y": 100,
+            "w": 800,
+            "h": 600
+          },
+          "enabled": true,
+          "focused": false,
+          "secure": false,
+          "actions": [],
+          "children": [
+            {
+              "ref": "e2",
+              "role": "AXTextField",
+              "label": "To:",
+              "frame": {
+                "x": 260,
+                "y": 160,
+                "w": 700,
+                "h": 22
+              },
+              "enabled": true,
+              "focused": false,
+              "secure": false,
+              "actions": [
+                "AXConfirm"
+              ],
+              "children": []
+            },
+            {
+              "ref": "e3",
+              "role": "AXTextField",
+              "label": "Subject:",
+              "value": "",
+              "frame": {
+                "x": 260,
+                "y": 190,
+                "w": 700,
+                "h": 22
+              },
+              "enabled": true,
+              "focused": true,
+              "secure": false,
+              "actions": [],
+              "children": []
+            },
+            {
+              "ref": "e4",
+              "role": "AXTextArea",
+              "label": "Message body",
+              "value": "Hi team,",
+              "frame": {
+                "x": 210,
+                "y": 230,
+                "w": 780,
+                "h": 420
+              },
+              "enabled": true,
+              "focused": false,
+              "secure": false,
+              "actions": [],
+              "children": []
+            },
+            {
+              "ref": "e5",
+              "role": "AXButton",
+              "label": "Send",
+              "frame": {
+                "x": 220,
+                "y": 120,
+                "w": 40,
+                "h": 28
+              },
+              "enabled": true,
+              "focused": false,
+              "secure": false,
+              "actions": [
+                "AXPress"
+              ],
+              "children": []
+            },
+            {
+              "ref": "e6",
+              "role": "AXTextField",
+              "subrole": "AXSecureTextField",
+              "label": "Password",
+              "frame": {
+                "x": 0,
+                "y": 0,
+                "w": 100,
+                "h": 24
+              },
+              "enabled": true,
+              "focused": false,
+              "secure": true,
+              "actions": [],
+              "children": []
+            },
+            {
+              "ref": "e7",
+              "role": "AXGroup",
+              "description": "toolbar",
+              "frame": {
+                "x": 0,
+                "y": 0,
+                "w": 100,
+                "h": 24
+              },
+              "enabled": true,
+              "focused": false,
+              "secure": false,
+              "actions": [],
+              "children": []
+            }
+          ]
+        },
+        "capturedAt": 1797415200000,
+        "truncated": false,
+        "nodeCount": 7
+      },
+      "requestId": "p1"
+    }
+  },
+  {
+    "type": "observation.ax",
+    "seq": 5,
+    "ts": 1797415200005,
+    "sessionId": "sess_fixture",
+    "ack": 0,
+    "payload": {
+      "kind": "diff",
+      "diff": {
+        "snapshotId": "ax-2",
+        "baseSnapshotId": "ax-1",
+        "app": {
+          "bundleId": "com.apple.mail",
+          "name": "Mail",
+          "pid": 4242,
+          "windowTitle": "New Message"
+        },
+        "focusedRef": "e4",
+        "changes": [
+          {
+            "op": "add",
+            "parentRef": "e1",
+            "index": 2,
+            "node": {
+              "ref": "e8",
+              "role": "AXStaticText",
+              "value": "Draft saved",
+              "frame": {
+                "x": 210.5,
+                "y": 660,
+                "w": 120,
+                "h": 18
+              },
+              "enabled": true,
+              "focused": false,
+              "secure": false,
+              "actions": [],
+              "children": []
+            }
+          },
+          {
+            "op": "add",
+            "parentRef": "e7",
+            "node": {
+              "ref": "e9",
+              "role": "AXButton",
+              "label": "Attach",
+              "frame": {
+                "x": 0,
+                "y": 0,
+                "w": 30,
+                "h": 30
+              },
+              "enabled": false,
+              "focused": false,
+              "secure": false,
+              "actions": [
+                "AXPress"
+              ],
+              "children": []
+            }
+          },
+          {
+            "op": "remove",
+            "ref": "e6"
+          },
+          {
+            "op": "update",
+            "ref": "e4",
+            "patch": {
+              "value": "Hi team, I'll call tomorrow.",
+              "valueTruncated": false,
+              "focused": true
+            }
+          },
+          {
+            "op": "update",
+            "ref": "e5",
+            "patch": {
+              "frame": {
+                "x": 220,
+                "y": 120,
+                "w": 44,
+                "h": 28
+              },
+              "enabled": false
+            }
+          }
+        ],
+        "capturedAt": 1797415200050
+      }
+    }
+  },
+  {
+    "type": "observation.dom",
+    "seq": 6,
+    "ts": 1797415200006,
+    "sessionId": "sess_fixture",
+    "ack": 0,
+    "payload": {
+      "snapshot": {
+        "snapshotId": "dom-1",
+        "browser": "chrome",
+        "tabId": 17,
+        "url": "https://portal.example-insurer.co.uk/quotes/new",
+        "title": "New quote",
+        "viewport": {
+          "w": 1280,
+          "h": 800,
+          "scrollX": 0,
+          "scrollY": 0,
+          "devicePixelRatio": 2
+        },
+        "root": {
+          "ref": "d1",
+          "tag": "body",
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "w": 1280,
+            "h": 800
+          },
+          "children": [
+            {
+              "ref": "d2",
+              "tag": "input",
+              "name": "Policy number",
+              "value": "",
+              "inputType": "text",
+              "rect": {
+                "x": 100,
+                "y": 100,
+                "w": 300,
+                "h": 32
+              },
+              "editable": true,
+              "children": []
+            },
+            {
+              "ref": "d3",
+              "tag": "input",
+              "name": "Password",
+              "inputType": "password",
+              "rect": {
+                "x": 100,
+                "y": 150,
+                "w": 300,
+                "h": 32
+              },
+              "editable": true,
+              "redacted": true,
+              "children": []
+            },
+            {
+              "ref": "d4",
+              "tag": "button",
+              "role": "button",
+              "name": "Get quote",
+              "rect": {
+                "x": 100,
+                "y": 200,
+                "w": 120,
+                "h": 36
+              },
+              "children": []
+            }
+          ]
+        },
+        "capturedAt": 1797415200000,
+        "truncated": false
+      },
+      "requestId": "p2"
+    }
+  },
+  {
+    "type": "observation.dom",
+    "seq": 7,
+    "ts": 1797415200007,
+    "sessionId": "sess_fixture",
+    "ack": 0,
+    "payload": {
+      "snapshot": {
+        "snapshotId": "dom-2",
+        "browser": "safari",
+        "tabId": 17,
+        "url": "https://portal.example-insurer.co.uk/quotes/new",
+        "title": "New quote",
+        "viewport": {
+          "w": 1280,
+          "h": 800,
+          "scrollX": 0,
+          "scrollY": 0,
+          "devicePixelRatio": 2
+        },
+        "viewportOrigin": {
+          "x": 0,
+          "y": 87
+        },
+        "root": {
+          "ref": "d1",
+          "tag": "body",
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "w": 1280,
+            "h": 800
+          },
+          "children": [
+            {
+              "ref": "d2",
+              "tag": "input",
+              "name": "Policy number",
+              "value": "",
+              "inputType": "text",
+              "rect": {
+                "x": 100,
+                "y": 100,
+                "w": 300,
+                "h": 32
+              },
+              "editable": true,
+              "children": []
+            },
+            {
+              "ref": "d3",
+              "tag": "input",
+              "name": "Password",
+              "inputType": "password",
+              "rect": {
+                "x": 100,
+                "y": 150,
+                "w": 300,
+                "h": 32
+              },
+              "editable": true,
+              "redacted": true,
+              "children": []
+            },
+            {
+              "ref": "d4",
+              "tag": "button",
+              "role": "button",
+              "name": "Get quote",
+              "rect": {
+                "x": 100,
+                "y": 200,
+                "w": 120,
+                "h": 36
+              },
+              "children": []
+            }
+          ]
+        },
+        "capturedAt": 1797415200000,
+        "truncated": true
+      }
+    }
+  },
+  {
+    "type": "observation.frame.meta",
+    "seq": 8,
+    "ts": 1797415200008,
+    "sessionId": "sess_fixture",
+    "ack": 0,
+    "payload": {
+      "frame": {
+        "frameSeq": 7,
+        "capturedAt": 1797415200000,
+        "width": 1440,
+        "height": 900,
+        "scale": 0.5,
+        "displayId": 1,
+        "region": {
+          "x": 0,
+          "y": 0,
+          "w": 1440,
+          "h": 900
+        },
+        "app": {
+          "bundleId": "com.apple.mail",
+          "name": "Mail",
+          "pid": 4242,
+          "windowTitle": "New Message"
+        },
+        "maskedRegions": [
+          {
+            "x": 10,
+            "y": 20,
+            "w": 300,
+            "h": 200
+          }
+        ],
+        "byteLength": 85000,
+        "changeRatio": 0.12,
+        "requestId": "q1"
+      }
+    }
+  },
+  {
+    "type": "observation.frame.meta",
+    "seq": 9,
+    "ts": 1797415200009,
+    "sessionId": "sess_fixture",
+    "ack": 0,
+    "payload": {
+      "frame": {
+        "frameSeq": 8,
+        "capturedAt": 1797415200000,
+        "width": 1440,
+        "height": 900,
+        "scale": 1,
+        "displayId": 1,
+        "region": {
+          "x": 0,
+          "y": 0,
+          "w": 1440,
+          "h": 900
+        },
+        "maskedRegions": [],
+        "byteLength": 85000,
+        "changeRatio": 0.12
+      }
+    }
+  },
+  {
+    "type": "observation.settled",
+    "seq": 10,
+    "ts": 1797415200010,
+    "sessionId": "sess_fixture",
+    "ack": 0,
+    "payload": {
+      "actionId": "a1",
+      "settledAt": 1797415200140,
+      "durationMs": 120.5,
+      "signal": "ax",
+      "snapshotId": "ax-2"
+    }
+  },
+  {
+    "type": "observation.settled",
+    "seq": 11,
+    "ts": 1797415200011,
+    "sessionId": "sess_fixture",
+    "ack": 0,
+    "payload": {
+      "settledAt": 1797415203200,
+      "durationMs": 3000,
+      "signal": "timeout"
+    }
+  },
+  {
+    "type": "action.result",
+    "seq": 12,
+    "ts": 1797415200012,
+    "sessionId": "sess_fixture",
+    "ack": 0,
+    "payload": {
+      "actionId": "a1",
+      "status": "ok",
+      "latencyMs": 14,
+      "settledAt": 1797415200140,
+      "resolvedBy": "ref"
+    }
+  },
+  {
+    "type": "action.result",
+    "seq": 13,
+    "ts": 1797415200013,
+    "sessionId": "sess_fixture",
+    "ack": 0,
+    "payload": {
+      "actionId": "a12",
+      "status": "cancelled",
+      "error": {
+        "code": "user_takeover",
+        "message": "User took over"
+      },
+      "latencyMs": 3.25
+    }
+  },
+  {
+    "type": "action.result",
+    "seq": 14,
+    "ts": 1797415200014,
+    "sessionId": "sess_fixture",
+    "ack": 0,
+    "payload": {
+      "actionId": "a13",
+      "status": "blocked",
+      "error": {
+        "code": "secure_field",
+        "message": "Refusing to type into a secure field"
+      },
+      "latencyMs": 0,
+      "resolvedBy": "none"
+    }
+  },
+  {
+    "type": "user.takeover",
+    "seq": 15,
+    "ts": 1797415200015,
+    "sessionId": "sess_fixture",
+    "ack": 0,
+    "payload": {
+      "source": "mouse",
+      "at": 1797415200300,
+      "haltLatencyMs": 9
+    }
+  },
+  {
+    "type": "user.takeover",
+    "seq": 16,
+    "ts": 1797415200016,
+    "sessionId": "sess_fixture",
+    "ack": 0,
+    "payload": {
+      "source": "keyboard",
+      "at": 1797415200301
+    }
+  },
+  {
+    "type": "user.resume",
+    "seq": 17,
+    "ts": 1797415200017,
+    "sessionId": "sess_fixture",
+    "ack": 0,
+    "payload": {
+      "at": 1797415200900
+    }
+  },
+  {
+    "type": "user.stop",
+    "seq": 18,
+    "ts": 1797415200018,
+    "sessionId": "sess_fixture",
+    "ack": 0,
+    "payload": {
+      "source": "escape_twice",
+      "at": 1797415201000
+    }
+  },
+  {
+    "type": "confirmation.response",
+    "seq": 19,
+    "ts": 1797415200019,
+    "sessionId": "sess_fixture",
+    "ack": 0,
+    "payload": {
+      "actionId": "a20",
+      "approved": true,
+      "via": "countdown_elapsed"
+    }
+  },
+  {
+    "type": "injection.response",
+    "seq": 20,
+    "ts": 1797415200020,
+    "sessionId": "sess_fixture",
+    "ack": 0,
+    "payload": {
+      "alertId": "al1",
+      "proceed": false,
+      "via": "click"
+    }
+  },
+  {
+    "type": "recipe.list",
+    "seq": 21,
+    "ts": 1797415200021,
+    "sessionId": "sess_fixture",
+    "ack": 0,
+    "payload": {
+      "requestId": "r1"
+    }
+  },
+  {
+    "type": "recipe.save",
+    "seq": 22,
+    "ts": 1797415200022,
+    "sessionId": "sess_fixture",
+    "ack": 0,
+    "payload": {
+      "requestId": "r2",
+      "name": "Monthly report",
+      "description": "Export the report as PDF and email it",
+      "params": [
+        {
+          "name": "recipient",
+          "type": "email",
+          "description": "Who gets it",
+          "required": true
+        },
+        {
+          "name": "month",
+          "type": "string",
+          "required": false,
+          "default": "December"
+        },
+        {
+          "name": "copies",
+          "type": "number",
+          "required": true,
+          "default": 2
+        },
+        {
+          "name": "urgent",
+          "type": "boolean",
+          "required": false,
+          "default": false
+        }
+      ]
+    }
+  },
+  {
+    "type": "recipe.save",
+    "seq": 23,
+    "ts": 1797415200023,
+    "sessionId": "sess_fixture",
+    "ack": 0,
+    "payload": {
+      "requestId": "r3",
+      "name": "Quick",
+      "sessionId": "sess_old"
+    }
+  },
+  {
+    "type": "recipe.run",
+    "seq": 24,
+    "ts": 1797415200024,
+    "sessionId": "sess_fixture",
+    "ack": 0,
+    "payload": {
+      "requestId": "r4",
+      "name": "Monthly report",
+      "args": {
+        "recipient": "ayse@example.com",
+        "copies": 3,
+        "urgent": true
+      }
+    }
+  },
+  {
+    "type": "recipe.run",
+    "seq": 25,
+    "ts": 1797415200025,
+    "sessionId": "sess_fixture",
+    "ack": 0,
+    "payload": {
+      "requestId": "r5",
+      "recipeId": "rec_1",
+      "args": {}
+    }
+  },
+  {
+    "type": "recipe.delete",
+    "seq": 26,
+    "ts": 1797415200026,
+    "sessionId": "sess_fixture",
+    "ack": 0,
+    "payload": {
+      "requestId": "r6",
+      "recipeId": "rec_1"
+    }
+  },
+  {
+    "type": "mode.set",
+    "seq": 27,
+    "ts": 1797415200027,
+    "sessionId": "sess_fixture",
+    "ack": 0,
+    "payload": {
+      "mode": "teach"
+    }
+  },
+  {
+    "type": "locale.set",
+    "seq": 28,
+    "ts": 1797415200028,
+    "sessionId": "sess_fixture",
+    "ack": 0,
+    "payload": {
+      "locale": "tr"
+    }
+  }
+]

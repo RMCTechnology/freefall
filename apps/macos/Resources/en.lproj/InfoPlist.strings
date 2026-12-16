@@ -1,0 +1,3 @@
+/* Usage descriptions shown by macOS permission prompts (English). */
+"NSMicrophoneUsageDescription" = "Freefall listens to your voice during a session so you can give spoken instructions. Audio is not recorded or stored.";
+"NSAppleEventsUsageDescription" = "Freefall runs automation steps (such as AppleScript or Shortcuts) in other apps only when you ask it to during a session and your workspace allows scripts.";

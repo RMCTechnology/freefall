@@ -1,0 +1,81 @@
+{
+  "valid": [
+    {
+      "kind": 1,
+      "flags": 0,
+      "streamId": 1,
+      "seq": 0,
+      "timestamp": 1797415200000,
+      "payloadHex": "00254a6f94b9de03284d7297bce1062b",
+      "frameHex": "010100000000000100000000000001a27e4b650000254a6f94b9de03284d7297bce1062b"
+    },
+    {
+      "kind": 1,
+      "flags": 1,
+      "streamId": 1,
+      "seq": 41,
+      "timestamp": 1797415200820,
+      "payloadHex": "",
+      "frameHex": "010100010000000100000029000001a27e4b6834"
+    },
+    {
+      "kind": 2,
+      "flags": 0,
+      "streamId": 0,
+      "seq": 7,
+      "timestamp": 1797415200001,
+      "payloadHex": "ffd8ffe00010ffd9",
+      "frameHex": "010200000000000000000007000001a27e4b6501ffd8ffe00010ffd9"
+    },
+    {
+      "kind": 3,
+      "flags": 1,
+      "streamId": 4294967295,
+      "seq": 4294967295,
+      "timestamp": 9007199254740991,
+      "payloadHex": "010203",
+      "frameHex": "01030001ffffffffffffffff001fffffffffffff010203"
+    },
+    {
+      "kind": 3,
+      "flags": 65534,
+      "streamId": 4,
+      "seq": 2,
+      "timestamp": 0,
+      "payloadHex": "7f",
+      "frameHex": "0103fffe000000040000000200000000000000007f"
+    }
+  ],
+  "invalid": [
+    {
+      "name": "shorter than header",
+      "frameHex": "010100000000000100000000000001a27e4b65",
+      "error": "frame shorter than header"
+    },
+    {
+      "name": "empty",
+      "frameHex": "",
+      "error": "frame shorter than header"
+    },
+    {
+      "name": "bad version",
+      "frameHex": "020100000000000100000000000001a27e4b650000254a6f94b9de03284d7297bce1062b",
+      "error": "unsupported binary version 2"
+    },
+    {
+      "name": "unknown kind 0",
+      "frameHex": "010000000000000100000000000001a27e4b650000254a6f94b9de03284d7297bce1062b",
+      "error": "unknown media kind 0"
+    },
+    {
+      "name": "unknown kind 4",
+      "frameHex": "010400000000000100000000000001a27e4b650000254a6f94b9de03284d7297bce1062b",
+      "error": "unknown media kind 4"
+    },
+    {
+      "name": "timestamp out of range",
+      "frameHex": "010100000000000100000000002000000000000000254a6f94b9de03284d7297bce1062b",
+      "error": "timestamp out of range"
+    }
+  ]
+}

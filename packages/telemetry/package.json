@@ -1,0 +1,18 @@
+{
+  "name": "@freefall/telemetry",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Per-step latency and success telemetry spans with no screen or audio content.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@freefall/protocol": "workspace:*",
+    "zod": "^4.6.7"
+  }
+}

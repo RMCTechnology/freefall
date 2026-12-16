@@ -1,0 +1,27 @@
+{
+  "name": "@freefall/sim-client",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Virtual macOS client: speaks the Freefall wire protocol to a real gateway, backed by the eval simulated desktop.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "demo": "tsx src/demo.ts"
+  },
+  "dependencies": {
+    "@freefall/billing": "workspace:*",
+    "@freefall/eval": "workspace:*",
+    "@freefall/gateway": "workspace:*",
+    "@freefall/protocol": "workspace:*",
+    "@freefall/providers": "workspace:*",
+    "@freefall/voice": "workspace:*",
+    "ws": "^8.23.2"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.18.2"
+  }
+}

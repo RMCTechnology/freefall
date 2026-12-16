@@ -1,0 +1,18 @@
+{
+  "name": "@freefall/e2e",
+  "version": "0.1.0",
+  "private": true,
+  "description": "End-to-end scenarios: the simulated macOS client against the real gateway with mock model providers.",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@freefall/eval": "workspace:*",
+    "@freefall/gateway": "workspace:*",
+    "@freefall/protocol": "workspace:*",
+    "@freefall/providers": "workspace:*",
+    "@freefall/sim-client": "workspace:*"
+  }
+}

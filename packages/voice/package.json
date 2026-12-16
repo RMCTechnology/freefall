@@ -1,0 +1,22 @@
+{
+  "name": "@freefall/voice",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Streaming voice pipeline: VAD events, STT/TTS orchestration, barge-in and EN/TR language detection.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@freefall/protocol": "workspace:*",
+    "ws": "^8.23.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.18.2"
+  }
+}

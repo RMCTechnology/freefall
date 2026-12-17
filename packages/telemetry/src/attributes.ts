@@ -36,7 +36,7 @@ export const ATTRIBUTE_ALLOWLIST: Readonly<Record<string, AttributeSpec>> = {
   riskCategory: e(RiskCategory.options),
   status: e(["ok", "failed", "blocked", "cancelled", "timeout", "error"]),
   verdict: e(["allow", "confirm", "block"]),
-  outcome: e(["success", "failure", "aborted"]),
+  outcome: e(["success", "failure", "aborted", "cancelled", "replanned"]),
   transport: e(["ws", "http", "bridge"]),
   reason: e(["network", "server", "client", "timeout", "user", "policy", "unknown"]),
   errorCode: { kind: "id", pattern: ID_TOKEN },
@@ -50,6 +50,18 @@ export const ATTRIBUTE_ALLOWLIST: Readonly<Record<string, AttributeSpec>> = {
   resumed: { kind: "boolean" },
   cached: { kind: "boolean" },
   bargeIn: { kind: "boolean" },
+  // Attributes the agent runtime puts on its planner, guard and action spans.
+  decidedBy: e(["rules", "model"]),
+  degraded: { kind: "boolean" },
+  speculative: { kind: "boolean" },
+  batched: { kind: "boolean" },
+  steps: { kind: "number" },
+  inputTokens: { kind: "number" },
+  outputTokens: { kind: "number" },
+  stopReason: e(["end", "tool_use", "max_tokens", "cancelled"]),
+  resolvedBy: e(["ref", "fallbackPoint", "point", "dom", "none"]),
+  code: { kind: "id", pattern: ID_TOKEN },
+  retryable: { kind: "boolean" },
 };
 
 /** One rejected attribute. */

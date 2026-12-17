@@ -1,3 +1,7 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import {
   BillingError,
@@ -5,6 +9,7 @@ import {
   InMemoryUsageStore,
   SqliteUsageStore,
   UsageService,
+  billingPeriod,
   marginAtFullUtilisation,
   marginReport,
 } from "../src/index.ts";
@@ -175,5 +180,47 @@ describe("misc", () => {
     expect(dev.grossMargin).toBeCloseTo(0.8);
     expect(marginAtFullUtilisation("pro", 80)).toBeCloseTo(1 - 80 / 197.5);
     expect(marginAtFullUtilisation("enterprise", 80)).toBeUndefined();
+  });
+});
+
+describe("usage store cost", () => {
+  const business: BillingAccount = { workspaceId: "w1", plan: "business", seats: 5 };
+
+  it("does not aggregate the workspace's usage for events that accrue no active time", async () => {
+    const inner = new InMemoryUsageStore();
+    let aggregates = 0;
+    const store: UsageStore = {
+      addSessionUsage: (d) => inner.addSessionUsage(d),
+      aggregate: (q) => {
+        aggregates++;
+        return inner.aggregate(q);
+      },
+      recordWarning: (w) => inner.recordWarning(w),
+      listWarnings: (q) => inner.listWarnings(q),
+    };
+    const { svc } = setup(business, store);
+    await svc.startSession({ workspaceId: "w1", userId: "u1", sessionId: "s1", at: T0 });
+    // listening -> thinking -> acting: all active, nothing to persist.
+    await svc.applyEvent("s1", { type: "state", at: T0 + 1000, state: "thinking" });
+    await svc.applyEvent("s1", { type: "state", at: T0 + 2000, state: "acting" });
+    expect(aggregates).toBe(0);
+    // Going idle closes the active segment: that one is persisted and evaluated.
+    await svc.applyEvent("s1", { type: "state", at: T0 + 30_000, state: "idle" });
+    expect(aggregates).toBe(1);
+    expect((await inner.aggregate({ workspaceId: "w1", periodStart: billingPeriod(T0).start })).activeMs).toBe(30_000);
+  });
+
+  it("opens the SQLite usage store in WAL mode like the other stores (one fsync per commit instead of several)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "usage-wal-"));
+    try {
+      const file = join(dir, "usage.db");
+      const store = new SqliteUsageStore(file);
+      const probe = new DatabaseSync(file);
+      expect((probe.prepare("PRAGMA journal_mode").get() as { journal_mode: string }).journal_mode).toBe("wal");
+      probe.close();
+      store.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

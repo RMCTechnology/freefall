@@ -95,8 +95,14 @@ export class UsageService implements UsageMeter {
     const t = this.sessions.get(sessionId);
     if (!t) return [];
     const segs = t.meter.apply(event);
-    await this.persist(t, sessionId, segs);
-    const crossed = await this.evaluate(t.account, t.workspaceId, t.userId, event.at);
+    // Most events (state changes between active states) accrue nothing: no write, and no usage change that could
+    // cross a threshold. Skipping the aggregate matters for pooled plans, where it scans every session of the
+    // workspace and period, synchronously, on every agent state change.
+    let crossed: UsageThreshold[] = [];
+    if (segs.length > 0) {
+      await this.persist(t, sessionId, segs);
+      crossed = await this.evaluate(t.account, t.workspaceId, t.userId, event.at);
+    }
     if (t.meter.isStopped) this.sessions.delete(sessionId);
     return crossed;
   }

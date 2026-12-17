@@ -91,6 +91,7 @@ export class SqliteUsageStore implements UsageStore {
   constructor(path = ":memory:") {
     this.db = new DatabaseSync(path);
     this.db.exec(`
+      PRAGMA journal_mode = WAL;
       CREATE TABLE IF NOT EXISTS session_usage (
         workspace_id TEXT NOT NULL,
         session_id TEXT NOT NULL,

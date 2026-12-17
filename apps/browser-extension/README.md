@@ -13,6 +13,7 @@ pnpm --filter @freefall/browser-extension build          # -> apps/browser-exten
 pnpm --filter @freefall/browser-extension build:safari   # -> apps/browser-extension/dist-safari
 pnpm --filter @freefall/browser-extension build:dev      # unminified, inline source maps
 pnpm --filter @freefall/browser-extension test           # vitest + jsdom
+pnpm --filter @freefall/browser-real test                 # real Chromium + fake macOS bridge (tests/browser-real; skips without Playwright)
 pnpm --filter @freefall/browser-extension typecheck
 ```
 

@@ -1,0 +1,15 @@
+{
+  "name": "@freefall/browser-real",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Real-Chromium checks of the MV3 browser extension against a fake macOS bridge client. Skips when Playwright/Chromium is not installed.",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@freefall/protocol": "workspace:*",
+    "ws": "^8.23.2"
+  }
+}

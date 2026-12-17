@@ -118,6 +118,24 @@ describe("BridgeConnection", () => {
     expect(bridge.status.state).toBe("paired");
   });
 
+  it("does not report a wrong code when the first-run hello carried none (seen in real Chromium)", async () => {
+    const { bridge, created } = setup({ nativeFails: true });
+    bridge.start();
+    await flush();
+    expect(created[1]?.sent[0]?.payload.pairingCode).toBeUndefined();
+    created[1]?.receive(welcome({ status: "rejected", reason: "bad_code" }));
+    await flush();
+    expect(bridge.status.state).toBe("pairing_required");
+    expect(bridge.status.rejectReason).toBeUndefined();
+    expect("rejectReason" in bridge.status).toBe(false);
+
+    bridge.pair("000000");
+    await flush();
+    created.at(-1)?.receive(welcome({ status: "rejected", reason: "bad_code" }));
+    await flush();
+    expect(bridge.status).toMatchObject({ state: "pairing_required", rejectReason: "bad_code" });
+  });
+
   it("refuses a loopback peer that cannot prove it holds the pairing token (security review R-02)", async () => {
     const { bridge, created, store, received } = setup({ nativeFails: true, token: TOKEN });
     bridge.start();

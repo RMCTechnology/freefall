@@ -166,6 +166,36 @@ describe("ContentAgent", () => {
     expect(byName(applied, "Keep it")?.ref).toBe(byName(base.root, "Keep")?.ref);
   });
 
+  it("streams diffs and reports settled actions on http:// pages, where crypto.randomUUID does not exist", async () => {
+    // Found in real Chromium: content scripts on insecure origins have no crypto.randomUUID, which made every
+    // settled action with streamDiffs report failed/internal although the click had happened.
+    Object.defineProperty(crypto, "randomUUID", { value: undefined, configurable: true, writable: true });
+    try {
+      agent.destroy();
+      agent = new ContentAgent({ document, emit: (e) => events.push(e), clock }); // default snapshot ids
+      setBody(`<button type="button" id="b">Load</button><ul></ul>`);
+      await agent.handle({ kind: "config", originBlocklist: [], streamDiffs: true });
+      const snap = await snapshot();
+      document.getElementById("b")?.addEventListener("click", () => {
+        const li = document.createElement("li");
+        li.textContent = "Loaded";
+        document.querySelector("ul")?.append(li);
+      });
+      const pending = agent.handle(actionRequest({ type: "browser.click", ref: byName(snap.root, "Load")?.ref as DomRef }, { expectSettle: true }));
+      await new Promise((resolve) => setTimeout(resolve, 0)); // MutationObserver delivery
+      clock.advance(500);
+      const response = (await pending) as Extract<ContentResponse, { ok: true }>;
+      expect(response.result).toMatchObject({ status: "ok" });
+      const diff = events.find((e) => e.kind === "dom.diff") as Extract<ContentEvent, { kind: "dom.diff" }> | undefined;
+      expect(diff?.diff.snapshotId).toMatch(/^dom-[0-9a-f]{32}$/);
+      expect(byName(applyDomChanges(snap.root, diff?.diff.changes ?? []), "Loaded")).toBeDefined();
+      expect(events).toContainEqual(expect.objectContaining({ kind: "settled", actionId: "a1", snapshotId: diff?.diff.snapshotId }));
+    } finally {
+      delete (crypto as { randomUUID?: unknown }).randomUUID;
+    }
+    expect(typeof crypto.randomUUID).toBe("function");
+  });
+
   it("renders teaching overlays in a closed shadow root without triggering activity", async () => {
     setBody(`<button id="b" data-rect="50,60,80,30">Settings</button>`);
     const snap = await snapshot();

@@ -44,6 +44,11 @@ describe("browser detection and stored config", () => {
     expect(detectBrowserKind({ userAgent: `${mac} Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0` })).toBe("edge");
     expect(detectBrowserKind({ userAgent: "x", userAgentData: { brands: [{ brand: "Google Chrome" }] } })).toBe("chrome");
     expect(detectBrowserKind({ userAgent: "curl/8" })).toBe("other");
+    // Seen in real headless Chromium (new headless mode): reduced brands and a HeadlessChrome UA.
+    const headless = `Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36`;
+    expect(detectBrowserKind({ userAgent: headless, userAgentData: { brands: [{ brand: "Not.A/Brand" }, { brand: "Chromium" }] } })).toBe("chrome");
+    expect(detectBrowserKind({ userAgent: headless })).toBe("chrome");
+    expect(detectBrowserKind({ userAgent: "x", userAgentData: { brands: [{ brand: "Chromium" }, { brand: "Microsoft Edge" }] } })).toBe("edge");
   });
 
   it("validates stored policy", async () => {

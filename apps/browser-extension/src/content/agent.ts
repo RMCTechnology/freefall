@@ -67,7 +67,7 @@ export class ContentAgent {
     this.#emit = options.emit;
     this.#shadowRootOf = options.shadowRootOf;
     this.#clock = options.clock ?? systemSettleClock;
-    this.#newId = options.newId ?? (() => `dom-${crypto.randomUUID()}`);
+    this.#newId = options.newId ?? (() => `dom-${randomHexId()}`);
     this.registry = new RefRegistry({ markAttribute: options.markRefs ?? true });
     this.registry.reserveExisting(this.#doc);
     this.settle = new SettleDetector(this.#clock);
@@ -217,7 +217,8 @@ export class ContentAgent {
 
       const budget = Math.min(SETTLE_TIMEOUT_MS, Math.max(1, request.timeoutMs - latencyMs));
       const outcome = await this.settle.waitForSettle({ timeoutMs: budget, since: dispatchedAt, signal: controller.signal });
-      const snapshotId = this.#streamDiffs ? this.#flushDiff() : undefined;
+      // The action already happened: a failed diff must not turn it into a "failed" result (the agent would retry it).
+      const snapshotId = this.#streamDiffs ? this.#tryFlushDiff() : undefined;
       this.#emit({
         kind: "settled",
         settledAt: outcome.settledAt,
@@ -244,11 +245,20 @@ export class ContentAgent {
       .waitForSettle({ since: at })
       .then(() => {
         this.#diffPending = false;
-        if (!this.#destroyed && this.tracker.dirty) this.#flushDiff();
+        if (!this.#destroyed && this.tracker.dirty) this.#tryFlushDiff();
       })
       .catch(() => {
         this.#diffPending = false;
       });
+  }
+
+  #tryFlushDiff(): string | undefined {
+    try {
+      return this.#flushDiff();
+    } catch {
+      this.#sent = undefined; // Resynchronise with a full snapshot on the next request.
+      return undefined;
+    }
   }
 
   /**
@@ -306,6 +316,18 @@ export class ContentAgent {
     const p = screenPointToViewport(anchor.point, origin);
     return { x: p.x, y: p.y, w: 0, h: 0 };
   }
+}
+
+/**
+ * A random 128-bit hex id. `crypto.randomUUID` only exists in secure contexts,
+ * and content scripts also run on plain `http://` pages where it is undefined;
+ * `crypto.getRandomValues` is available everywhere.
+ */
+export function randomHexId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  let out = "";
+  for (const byte of bytes) out += byte.toString(16).padStart(2, "0");
+  return out;
 }
 
 /** Offset of an element's document viewport within the top-level viewport (same-origin iframes). */

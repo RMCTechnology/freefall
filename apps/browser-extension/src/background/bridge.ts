@@ -274,7 +274,10 @@ export class BridgeConnection implements BridgeSender {
     if (payload.reason === "bad_token") await this.#options.store.remove(PAIRING_TOKEN_KEY);
     this.#pendingCode = undefined;
     const state = payload.reason === "origin_not_allowed" ? "rejected" : "pairing_required";
-    this.#setStatus({ state, paired: false, rejectReason: payload.reason });
+    // A hello without any code (first run) is refused with `bad_code` by the app; only report a
+    // wrong code when the user actually typed one, so the popup does not say "did not match".
+    const wrongCodeWithoutCode = payload.reason === "bad_code" && this.#helloAuth.kind !== "code";
+    this.#setStatus({ state, paired: false, rejectReason: wrongCodeWithoutCode ? undefined : payload.reason });
     // Wait for the user to pair (popup) instead of retrying in a loop.
     this.#transport?.close();
     this.#transport = undefined;
@@ -326,6 +329,7 @@ export class BridgeConnection implements BridgeSender {
     if (patch.state !== undefined && patch.state !== "pairing_required" && patch.state !== "rejected" && patch.rejectReason === undefined) {
       delete next.rejectReason;
     }
+    if ("rejectReason" in patch && patch.rejectReason === undefined) delete next.rejectReason;
     this.#status = next;
     this.#options.onStatus?.(next);
   }

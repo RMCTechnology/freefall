@@ -1,0 +1,18 @@
+{
+  "name": "@freefall/swift-live",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Live integration test: the real Swift client core (FreefallCore) against the real gateway with mock models.",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "tsx src/run.ts",
+    "serve": "tsx src/run.ts --serve"
+  },
+  "dependencies": {
+    "@freefall/eval": "workspace:*",
+    "@freefall/gateway": "workspace:*",
+    "@freefall/protocol": "workspace:*",
+    "@freefall/sim-client": "workspace:*"
+  }
+}

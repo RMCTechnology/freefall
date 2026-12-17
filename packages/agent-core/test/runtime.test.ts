@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { call, requestText, say, setup, tick, turn } from "./helpers.ts";
+import { call, requestText, say, setup, snapshotWithText, tick, turn, type Harness } from "./helpers.ts";
+
+/** The fresh snapshot a client sends right after `user.resume` or a resumed `session.ready`. */
+function freshScreen(h: Harness, text = "after the pause", snapshotId = "ax-fresh"): void {
+  h.runtime.handle({ type: "observation.ax", payload: { kind: "snapshot", snapshot: snapshotWithText(text, snapshotId) } });
+}
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -265,6 +270,7 @@ describe("takeover (FR-13)", () => {
     expect(h.runtime.state).toBe("paused");
 
     h.runtime.handle({ type: "user.resume" });
+    freshScreen(h);
     await tick();
     expect(h.provider.calls).toBe(2);
     const text = requestText(h.provider.requests[1]!);
@@ -283,8 +289,57 @@ describe("takeover (FR-13)", () => {
     await tick(100);
     h.runtime.handle({ type: "user.resume" });
     expect(h.of("plan.update").at(-1)!.reason).toBe("replan");
+    freshScreen(h);
     await tick();
     expect(h.ended[0]).toMatchObject({ outcome: "completed" });
+  });
+
+  it("plans from the screen the client sends after user.resume, not from the one before the takeover", async () => {
+    const h = setup({ script: [turn(call("click", { ref: "e3" }), { type: "hang" }), turn(call("done", { summary: "ok" }))] });
+    say(h, "click the subject field");
+    await tick();
+    h.runtime.handle({ type: "user.takeover" });
+    await tick(100);
+    const requestsBefore = h.of("perception.request").length;
+
+    // CONTRACTS 12.3: user.resume first, the fresh snapshot right behind it.
+    h.runtime.handle({ type: "user.resume" });
+    expect(h.runtime.state).toBe("thinking");
+    expect(h.of("perception.request").slice(requestsBefore)).toEqual([expect.objectContaining({ kind: "ax.snapshot" })]);
+    await tick(200);
+    expect(h.provider.calls).toBe(1);
+
+    freshScreen(h, "The user opened the draft while in control");
+    await tick();
+    expect(h.provider.calls).toBe(2);
+    expect(requestText(h.provider.requests[1]!)).toContain("The user opened the draft while in control");
+    expect(h.ended[0]).toMatchObject({ outcome: "completed" });
+  });
+
+  it("stops waiting for the fresh screen after observationWaitMs", async () => {
+    const h = setup({ script: [turn(call("click", { ref: "e3" }), { type: "hang" }), turn(call("done", { summary: "ok" }))], config: { observationWaitMs: 400 } });
+    say(h, "click the subject field");
+    await tick();
+    h.runtime.handle({ type: "user.takeover" });
+    h.runtime.handle({ type: "user.resume" });
+    await tick(399);
+    expect(h.provider.calls).toBe(1);
+    await tick(1);
+    expect(h.provider.calls).toBe(2);
+    expect(h.ended[0]).toMatchObject({ outcome: "completed" });
+  });
+
+  it("a second takeover while waiting for the fresh screen keeps the agent paused", async () => {
+    const h = setup({ script: [turn(call("click", { ref: "e3" }), { type: "hang" }), turn(call("done", { summary: "ok" }))] });
+    say(h, "click the subject field");
+    await tick();
+    h.runtime.handle({ type: "user.takeover" });
+    h.runtime.handle({ type: "user.resume" });
+    h.runtime.handle({ type: "user.takeover" });
+    freshScreen(h);
+    await tick(5000);
+    expect(h.provider.calls).toBe(1);
+    expect(h.runtime.state).toBe("paused");
   });
 
   it("a client result with user_takeover pauses the agent even before the takeover message", async () => {
@@ -444,9 +499,34 @@ describe("session controls", () => {
     await tick(1000);
     expect(h.provider.calls).toBe(1);
     h.runtime.resumeTransport();
+    freshScreen(h);
     await tick();
     expect(requestText(h.provider.requests[1]!)).toContain("connection dropped");
     expect(h.ended[0]).toMatchObject({ outcome: "completed" });
+  });
+
+  it("after a reconnect, plans only once the replayed result and the fresh screen have arrived", async () => {
+    const h = setup({ script: [turn(call("click", { ref: "e3" })), turn(call("done", { summary: "ok" }))] });
+    say(h, "click the subject field");
+    await tick();
+    const request = h.requests()[0]!;
+    h.runtime.suspend();
+    expect(h.of("action.cancel")).toEqual([expect.objectContaining({ actionId: request.actionId })]);
+
+    // The gateway resumes the agent as soon as session.ready is out; the client's replay
+    // (the action finished while offline) and its fresh snapshot follow.
+    h.runtime.resumeTransport();
+    await tick(50);
+    expect(h.provider.calls).toBe(1);
+    h.result({ actionId: request.actionId, status: "ok" });
+    await tick(50);
+    expect(h.provider.calls).toBe(1);
+    freshScreen(h, "Compose window opened by the click");
+    await tick();
+    expect(h.provider.calls).toBe(2);
+    const text = requestText(h.provider.requests[1]!);
+    expect(text).toContain("Compose window opened by the click");
+    expect(text).toContain("it had already run when the cancel arrived");
   });
 
   it("limits dispatched actions per minute", async () => {

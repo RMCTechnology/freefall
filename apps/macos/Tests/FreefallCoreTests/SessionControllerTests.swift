@@ -115,6 +115,44 @@ final class SessionControllerTests: XCTestCase {
         XCTAssertEqual(state, .ended)
     }
 
+    /// Found by the live gateway test: `start()` and the client's event stream both
+    /// report a failed start, and whichever ran first decided the end reason. A refused
+    /// handshake must always carry the gateway's error, a connect failure must never
+    /// look like the user pressing Stop.
+    func testRefusedHandshakeAlwaysEndsWithTheGatewayError() async throws {
+        let refusal = ErrorPayload(code: .unauthorized, message: "Invalid token.", retryable: false, fatal: true)
+        for _ in 0..<25 {
+            let h = ControllerHarness()
+            async let started: Void = h.controller.start()
+            let conn = try await h.transport.connection(0)
+            _ = try await conn.nextClientMessage()
+            conn.deliver(Gateway.message(0, .error(refusal)))
+            do {
+                try await started
+                XCTFail("expected failure")
+            } catch {
+                XCTAssertEqual(error as? SessionClientError, .handshakeRejected(refusal))
+            }
+            await eventually { h.recorder.endInfo != nil }
+            XCTAssertEqual(h.recorder.endInfo, .fatal(refusal))
+        }
+    }
+
+    func testConnectFailureAlwaysEndsWithStartFailed() async throws {
+        for _ in 0..<25 {
+            let h = ControllerHarness()
+            h.transport.refuseNext(1)
+            do {
+                try await h.controller.start()
+                XCTFail("expected failure")
+            } catch {}
+            await eventually { h.recorder.endInfo != nil }
+            guard case .startFailed? = h.recorder.endInfo else {
+                return XCTFail("end info \(String(describing: h.recorder.endInfo))")
+            }
+        }
+    }
+
     func testActionExecutesSettlesAndReportsOnce() async throws {
         let h = ControllerHarness()
         try await h.start()
@@ -468,6 +506,23 @@ final class SessionControllerTests: XCTestCase {
         await eventually { h.overlays.cleared.get() == ["o1"] }
         await h.controller.setMode(.act)
         await eventually { h.overlays.cleared.get() == ["o1", nil] }
+    }
+
+    /// Found by the live gateway test: switching mode while listening leaves the
+    /// session state unchanged, but the activity indicator must still follow it.
+    func testActivityIndicatorFollowsModeSwitchWhileListening() async throws {
+        let h = ControllerHarness()
+        try await h.start()
+        await eventually { h.overlays.activities.get().last == .listening }
+        await h.controller.setMode(.teach)
+        await eventually { h.overlays.activities.get().last == .teaching }
+        XCTAssertEqual(h.overlays.activities.get().last, .teaching)
+        await h.controller.setMode(.act)
+        await eventually { h.overlays.activities.get().last == .listening }
+        XCTAssertEqual(h.overlays.activities.get().last, .listening)
+        // No duplicate updates for an unchanged indicator.
+        let activities = h.overlays.activities.get()
+        XCTAssertFalse(zip(activities, activities.dropFirst()).contains { $0 == $1 })
     }
 
     func testClientPolicyBlocksBlocklistedAppAndSecureTyping() async throws {

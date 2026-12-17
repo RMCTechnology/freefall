@@ -171,18 +171,50 @@ final class URLSessionWebSocketConnection: NSObject, TransportConnection, URLSes
     }
 
     /// Network-level end of the connection: finish the stream with an error.
-    private func terminate(with error: Error) {
-        let resources = lock.withLock { () -> (URLSessionWebSocketTask?, URLSession?, Task<Void, Never>?)? in
+    ///
+    /// With `drain`, frames the receive loop has not picked up yet are delivered
+    /// first (see `finishAfterDrain`); used when the end is reported by a
+    /// delegate callback rather than by the receive loop itself.
+    private func terminate(with error: Error, drain: Bool = false) {
+        let resources = lock.withLock { () -> (URLSessionWebSocketTask?, URLSession?, Task<Void, Never>?, Task<Void, Never>?)? in
             if isClosed { return nil }
             isClosed = true
-            return (task, session, pingTask)
+            return (task, session, pingTask, receiveTask)
         }
         failOpen(TransportError.connectFailed("connection failed"))
-        guard let (task, session, pingTask) = resources else { return }
+        guard let (task, session, pingTask, receiver) = resources else { return }
         pingTask?.cancel()
-        task?.cancel(with: .abnormalClosure, reason: nil)
-        session?.invalidateAndCancel()
-        continuation.finish(throwing: error)
+        if drain, let receiver {
+            finishAfterDrain(receiver: receiver, error: error) {
+                task?.cancel(with: .abnormalClosure, reason: nil)
+                session?.invalidateAndCancel()
+            }
+        } else {
+            task?.cancel(with: .abnormalClosure, reason: nil)
+            session?.invalidateAndCancel()
+            continuation.finish(throwing: error)
+        }
+    }
+
+    /// Finish `incoming` once the receive loop has handed over everything that
+    /// arrived before the connection ended.
+    ///
+    /// The gateway sends its last message (`session.ended`, a fatal `error`)
+    /// immediately before the close frame. URLSession reports the close on the
+    /// delegate queue, which can overtake the receive loop while it still holds
+    /// those frames. Finishing the stream at once would drop them: the session
+    /// layer would see a bare disconnect and try to resume a session the
+    /// gateway has just ended, or report a refused handshake as a network
+    /// error. The receive loop stops by itself when `receive()` fails on the
+    /// closed task; `closeDrainMs` bounds the wait.
+    private func finishAfterDrain(receiver: Task<Void, Never>?, error: Error?, cleanup: @escaping @Sendable () -> Void) {
+        let continuation = self.continuation
+        Task {
+            if let receiver { await Self.wait(for: receiver, upToMs: Self.closeDrainMs) }
+            receiver?.cancel()
+            cleanup()
+            if let error { continuation.finish(throwing: error) } else { continuation.finish() }
+        }
     }
 
     // MARK: - URLSessionWebSocketDelegate
@@ -202,16 +234,28 @@ final class URLSessionWebSocketConnection: NSObject, TransportConnection, URLSes
         didCloseWith closeCode: URLSessionWebSocketTask.CloseCode,
         reason: Data?
     ) {
-        let shouldFinish = lock.withLock { () -> Bool in
-            if isClosed { return false }
+        let (shouldFinish, receiver, pinger) = lock.withLock { () -> (Bool, Task<Void, Never>?, Task<Void, Never>?) in
+            if isClosed { return (false, nil, nil) }
             isClosed = true
-            return true
+            return (true, receiveTask, pingTask)
         }
         failOpen(TransportError.closed)
         guard shouldFinish else { return }
-        lock.withLock { pingTask }?.cancel()
-        session.finishTasksAndInvalidate()
-        continuation.finish()
+        pinger?.cancel()
+        finishAfterDrain(receiver: receiver, error: nil) { session.finishTasksAndInvalidate() }
+    }
+
+    /// Upper bound on waiting for buffered frames after the peer's close frame.
+    private static let closeDrainMs = 500
+
+    /// Wait until `task` finishes, but no longer than `upToMs`.
+    private static func wait(for task: Task<Void, Never>, upToMs: Int) async {
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { await task.value }
+            group.addTask { try? await Task.sleep(nanoseconds: UInt64(upToMs) * 1_000_000) }
+            await group.next()
+            group.cancelAll()
+        }
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
@@ -219,7 +263,7 @@ final class URLSessionWebSocketConnection: NSObject, TransportConnection, URLSes
         if !wasOpen {
             failOpen(TransportError.connectFailed(error.map { ($0 as NSError).domain } ?? "closed before open"))
         }
-        terminate(with: error ?? TransportError.closed)
+        terminate(with: error ?? TransportError.closed, drain: true)
     }
 }
 

@@ -759,10 +759,33 @@ export class AgentRuntime {
       task.notes.push(this.#handBackNote(by));
       task.status = "running";
       this.#emitPlan("replan");
-      this.#startTurn();
+      this.#startTurnOnFreshScreen();
       return;
     }
     this.#setState(task !== undefined && (task.status === "awaiting_user" || task.status === "awaiting_injection") ? "awaiting_user" : "idle");
+  }
+
+  /**
+   * Start the next turn after a pause (takeover or transport loss) from the
+   * screen as it is now, not as it was before the pause.
+   *
+   * The client sends a fresh snapshot right after `user.resume` and after a
+   * resumed `session.ready` (docs/CONTRACTS.md 12.3, 12.5), i.e. just behind
+   * the event that ends the pause. Planning at once would use the pre-pause
+   * screen: the user's own changes, or an action that finished while the
+   * connection was down, would be missing. So ask for a snapshot and wait for
+   * it (bounded by `observationWaitMs`). After a reconnect this also puts the
+   * turn behind the results the client replays ahead of its snapshot.
+   */
+  #startTurnOnFreshScreen(): void {
+    const task = this.#task;
+    if (task === undefined || task.status !== "running" || this.#closed) return;
+    const epoch = this.#epoch;
+    this.#setState(this.#mode === "teach" ? "teaching" : "thinking");
+    this.#requestPerception("ax");
+    void this.#waitObservation("ax").then(() => {
+      if (epoch === this.#epoch && this.#task === task) this.#startTurn();
+    });
   }
 
   #handBackNote(by: "takeover" | "transport" | undefined): string {
@@ -784,7 +807,7 @@ export class AgentRuntime {
       created.instructionAt = this.#clock.now();
       this.#emitPlan("initial");
     }
-    this.#startTurn();
+    this.#startTurnOnFreshScreen();
   }
 
   #onModeSet(mode: SessionMode): void {

@@ -252,6 +252,8 @@ describe("createAgentSession (gateway port)", () => {
     t.session.suspend();
     expect(t.session.runtime.snapshot()).toMatchObject({ paused: true, inflight: 0 });
     t.session.resume();
+    expect(t.ofType("perception.request").at(-1)).toMatchObject({ kind: "ax.snapshot" });
+    await t.session.handleMessage(msg("observation.ax", { kind: "snapshot", snapshot: { ...fixtureAxSnapshot(), snapshotId: "ax-after-resume" } }));
     await tick();
     expect(t.provider.calls).toBe(2);
     await t.session.handleMessage(msg("recipe.list", { requestId: "r1" }));

@@ -171,6 +171,7 @@ public actor SessionController: ObservationSink, FrameSink, InputEventSink, Audi
     private var stopSource: StopSource?
     private var muted = false
     private var publishedState: SessionState = .idle
+    private var publishedActivity: AgentActivity = .inactive
     private var activityChain: Task<Void, Never>?
     private var eventLoop: Task<Void, Never>?
     private let readySignal = OneShot<Void>()
@@ -259,7 +260,15 @@ public actor SessionController: ObservationSink, FrameSink, InputEventSink, Audi
             try await client.start()
             try await readySignal.value
         } catch {
-            await finalize(.startFailed(MessageCodec.describe(error)))
+            // The client's event stream reports the same failure (see `.ended`
+            // in `handleClientEvent`); both must name the same reason, whichever
+            // runs first: the gateway's error for a refused handshake, otherwise
+            // a failed start.
+            if case SessionClientError.handshakeRejected(let payload) = error {
+                await finalize(.fatal(payload))
+            } else {
+                await finalize(.startFailed(MessageCodec.describe(error)))
+            }
             throw error
         }
     }
@@ -469,7 +478,11 @@ public actor SessionController: ObservationSink, FrameSink, InputEventSink, Audi
             refreshState()
         case .ended(let reason):
             switch reason {
-            case .closedByClient: await finalize(.userStopped(stopSource ?? .button))
+            case .closedByClient:
+                // While connecting, the client closes itself only because the start
+                // failed; `start()` reports why. It is not the user stopping.
+                guard lifecycle != .connecting else { return }
+                await finalize(.userStopped(stopSource ?? .button))
             case .serverEnded(let payload): await finalize(stopSource.map { .userStopped($0) } ?? .server(payload))
             case .fatalError(let payload): await finalize(.fatal(payload))
             case .resumeWindowExpired: await finalize(.connectionLost)
@@ -1066,9 +1079,10 @@ public actor SessionController: ObservationSink, FrameSink, InputEventSink, Audi
 
     private func refreshState() {
         let state = computeState()
-        guard state != publishedState else { return }
-        publishedState = state
-        emit(.stateChanged(state))
+        if state != publishedState {
+            publishedState = state
+            emit(.stateChanged(state))
+        }
         let activity: AgentActivity
         switch state {
         case .idle, .connecting, .ended, .reconnecting: activity = .inactive
@@ -1078,6 +1092,10 @@ public actor SessionController: ObservationSink, FrameSink, InputEventSink, Audi
         case .awaitingConfirmation: activity = .awaitingConfirmation
         case .pausedByUser: activity = .pausedByUser
         }
+        // The indicator also depends on the mode: switching act <-> teach while
+        // listening changes it although the session state stays the same.
+        guard activity != publishedActivity else { return }
+        publishedActivity = activity
         let overlays = deps.overlays
         let previous = activityChain
         activityChain = Task {

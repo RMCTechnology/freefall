@@ -186,6 +186,8 @@ export class SimMacClient {
   readonly #latency: SimLatency;
   #ws: WebSocket | undefined;
   #connected = false;
+  /** True from the start of a resume until the buffered messages are re-sent: new messages queue behind them so seqs reach the gateway in order. */
+  #resuming = false;
   #seq = 0;
   #lastServerSeq = 0;
   #outbound: Outbound[] = [];
@@ -355,11 +357,18 @@ export class SimMacClient {
     const token = this.#resumeToken;
     if (token === undefined) throw new SimClientError("no session to resume");
     const started = Date.now();
-    const ready = await this.#open(() => makeClientMessage("session.resume", { resumeToken: token, lastSeq: this.#lastServerSeq }, { seq: 0 }));
-    for (const message of this.#outbound) {
-      if (message.seq > ready.lastClientSeq) this.#ws?.send(message.raw);
+    // The replayed server messages that follow `session.ready` can make the client send (snapshots for a
+    // `perception.request`) before this method continues; those sends must not overtake the buffered ones.
+    this.#resuming = true;
+    try {
+      const ready = await this.#open(() => makeClientMessage("session.resume", { resumeToken: token, lastSeq: this.#lastServerSeq }, { seq: 0 }));
+      for (const message of this.#outbound) {
+        if (message.seq > ready.lastClientSeq) this.#ws?.send(message.raw);
+      }
+      return { elapsedMs: Date.now() - started, ready };
+    } finally {
+      this.#resuming = false;
     }
-    return { elapsedMs: Date.now() - started, ready };
   }
 
   /** End the session from the user's side (`user.stop`) and wait for the socket to close. */
@@ -445,7 +454,7 @@ export class SimMacClient {
     this.#outbound.push({ seq, raw });
     // The gateway acknowledges by `ack`; without it, cap the buffer.
     if (this.#outbound.length > 2000) this.#outbound.shift();
-    if (this.#connected && this.#ws?.readyState === WebSocket.OPEN) this.#ws.send(raw);
+    if (this.#connected && !this.#resuming && this.#ws?.readyState === WebSocket.OPEN) this.#ws.send(raw);
     return seq;
   }
 

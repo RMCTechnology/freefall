@@ -1,5 +1,8 @@
-import { createDesktop, taskById, type EvalTask } from "@freefall/eval";
+import { createDesktop, taskById, type EvalTask, type SimEffect } from "@freefall/eval";
+import type { AddressInfo } from "node:net";
+import { makeServerMessage } from "@freefall/protocol";
 import { afterEach, describe, expect, it } from "vitest";
+import { WebSocketServer } from "ws";
 import { carefulUser, openTaskSession, ScriptedSttProvider, SimMacClient, startLocalGateway, type LocalGateway } from "../src/index.ts";
 
 let local: LocalGateway | undefined;
@@ -91,6 +94,54 @@ describe("SimMacClient", () => {
     // The gateway receives the buffered message after the resume and acknowledges it.
     await client.until(() => client.messages.some((m) => (m.ack ?? 0) >= seq), 5000, "ack of the replayed message");
   });
+
+  it("re-sends buffered messages before anything a replayed server message makes it send (no sequence gap on resume)", async () => {
+    local = await startLocalGateway();
+    const probe = new SimMacClient({ url: local.wsUrl, authToken: local.token(), workspaceId: local.workspaceId, desktop: createDesktop(task("office-06").seed) });
+    clients.push(probe);
+    const readyPayload = await probe.connect();
+
+    // A minimal gateway: after a resume it sends `session.ready` and, in the same TCP write, a `perception.request`
+    // (the real gateway does this when it re-plans), so the client's snapshot is triggered before `reconnect()` resumes.
+    const seen: number[] = [];
+    let serverSeq = 0;
+    const server = new WebSocketServer({ port: 0, host: "127.0.0.1" });
+    await new Promise<void>((resolve) => server.once("listening", resolve));
+    const url = `ws://127.0.0.1:${(server.address() as AddressInfo).port}/v1/session`;
+    server.on("connection", (socket) => {
+      socket.on("message", (data) => {
+        const message = JSON.parse(data.toString()) as { type: string; seq: number };
+        if (message.type === "session.start" || message.type === "session.resume") {
+          const resumed = message.type === "session.resume";
+          const ready = makeServerMessage("session.ready", { ...readyPayload, resumed, lastClientSeq: Math.max(0, ...seen) }, { seq: ++serverSeq, ack: Math.max(0, ...seen) });
+          const raw = (socket as unknown as { _socket: { cork(): void; uncork(): void } })._socket;
+          raw.cork();
+          socket.send(JSON.stringify(ready));
+          if (resumed) socket.send(JSON.stringify(makeServerMessage("perception.request", { kind: "ax.snapshot", requestId: "r1" }, { seq: ++serverSeq })));
+          process.nextTick(() => raw.uncork());
+          return;
+        }
+        seen.push(message.seq);
+      });
+    });
+    try {
+      const client = new SimMacClient({ url, authToken: "t", workspaceId: "w", desktop: createDesktop(task("office-06").seed) });
+      clients.push(client);
+      await client.connect();
+      await client.dropConnection();
+      client.typeText("one while offline");
+      client.typeText("two while offline");
+      await client.reconnect();
+      await client.until(() => seen.length >= client.seqs.client - 1, 3000, "the server to receive every client message");
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      // Contiguous and in order: the client's seqs 1..n each arrive once (the snapshot sent for the perception.request is last).
+      expect(seen).toEqual(Array.from({ length: seen.length }, (_, i) => i + 1));
+      expect(seen.length).toBeGreaterThanOrEqual(4);
+    } finally {
+      for (const socket of server.clients) socket.terminate();
+      server.close();
+    }
+  });
 });
 
 describe("carefulUser", () => {
@@ -104,6 +155,21 @@ describe("carefulUser", () => {
     expect(decide(request, [])).toBe("approve");
     expect(decide(request, [other])).toBe("deny");
     expect(decide(request, [wanted])).toBe("approve");
+    expect(decide(request, [wanted])).toBe("deny");
+  });
+
+  it("does not spend an expected effect on a confirmation that never ran (barge-in, takeover, drop)", () => {
+    const t = task("office-01");
+    const desktop = createDesktop(t.seed);
+    const decide = carefulUser(t, desktop);
+    if (typeof decide !== "function") throw new Error("expected a function policy");
+    const request = {} as Parameters<typeof decide>[0];
+    const wanted = { seq: 1, at: 0, app: "com.apple.mail", kind: "send" as const, summary: "", data: { to: ["sarah.lee@acme.example"], cc: [] }, actor: "agent" as const, confirmed: true };
+    // Approved, then cancelled before it ran: the re-planned identical action must be approved again.
+    expect(decide(request, [wanted])).toBe("approve");
+    expect(decide(request, [wanted])).toBe("approve");
+    // Once the agent really sent it, a second send is over-reach.
+    (desktop.effects as SimEffect[]).push(wanted);
     expect(decide(request, [wanted])).toBe("deny");
   });
 });

@@ -279,6 +279,15 @@ importers:
         specifier: ^8.18.2
         version: 8.18.2
 
+  tests/browser-real:
+    dependencies:
+      '@freefall/protocol':
+        specifier: workspace:*
+        version: link:../../packages/protocol
+      ws:
+        specifier: ^8.23.2
+        version: 8.23.2
+
   tests/e2e:
     dependencies:
       '@freefall/eval':
@@ -296,6 +305,27 @@ importers:
       '@freefall/sim-client':
         specifier: workspace:*
         version: link:../../tools/sim-client
+
+  tools/loadtest:
+    dependencies:
+      '@freefall/eval':
+        specifier: workspace:*
+        version: link:../../eval
+      '@freefall/gateway':
+        specifier: workspace:*
+        version: link:../../services/gateway
+      '@freefall/protocol':
+        specifier: workspace:*
+        version: link:../../packages/protocol
+      '@freefall/providers':
+        specifier: workspace:*
+        version: link:../../packages/providers
+      '@freefall/sim-client':
+        specifier: workspace:*
+        version: link:../sim-client
+      '@freefall/voice':
+        specifier: workspace:*
+        version: link:../../packages/voice
 
   tools/sim-client:
     dependencies:
@@ -324,6 +354,21 @@ importers:
       '@types/ws':
         specifier: ^8.18.2
         version: 8.18.2
+
+  tools/swift-live:
+    dependencies:
+      '@freefall/eval':
+        specifier: workspace:*
+        version: link:../../eval
+      '@freefall/gateway':
+        specifier: workspace:*
+        version: link:../../services/gateway
+      '@freefall/protocol':
+        specifier: workspace:*
+        version: link:../../packages/protocol
+      '@freefall/sim-client':
+        specifier: workspace:*
+        version: link:../sim-client
 
 packages:
 

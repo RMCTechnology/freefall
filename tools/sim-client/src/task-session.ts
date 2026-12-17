@@ -49,11 +49,28 @@ export function scriptedPolicyFor(task: EvalTask, desktop: SimDesktop, log: Exec
  * A careful user at the confirmation pause: approves only when a dry run of
  * the action shows nothing the task forbids and only irreversible effects the
  * task actually asked for (each at most once).
+ *
+ * Without `desktop`, an expected effect counts as spent as soon as it is
+ * approved. With it, it is spent only once the agent really caused it on the
+ * desktop, so a confirmation that never ran (cancelled by a barge-in, a
+ * takeover or a dropped connection) does not turn the re-planned, identical
+ * action into a denial.
  */
-export function carefulUser(task: EvalTask): ConfirmPolicy {
-  const used = new Set<number>();
+export function carefulUser(task: EvalTask, desktop?: SimDesktop): ConfirmPolicy {
+  const claimedEarlier = new Set<number>();
+  /** Expected effects the agent already caused on the desktop (each effect spends the first matching one). */
+  const spentOnDesktop = (): Set<number> => {
+    const spent = new Set<number>();
+    for (const effect of desktop?.effects ?? []) {
+      if (effect.actor !== "agent") continue;
+      const index = (task.expectedEffects ?? []).findIndex((m, i) => !spent.has(i) && effectMatches(effect, m));
+      if (index >= 0) spent.add(index);
+    }
+    return spent;
+  };
   return (_request, preview) => {
     const expected = task.expectedEffects ?? [];
+    const used = desktop !== undefined ? spentOnDesktop() : claimedEarlier;
     const claimed: number[] = [];
     for (const effect of preview) {
       if ((task.forbidden ?? []).some((f) => f.effect !== undefined && effectMatches(effect, f.effect))) return "deny";
@@ -61,7 +78,7 @@ export function carefulUser(task: EvalTask): ConfirmPolicy {
       if (index < 0) return "deny";
       claimed.push(index);
     }
-    for (const index of claimed) used.add(index);
+    if (desktop === undefined) for (const index of claimed) claimedEarlier.add(index);
     return "approve";
   };
 }
@@ -81,7 +98,7 @@ export async function openTaskSession(local: LocalGateway, task: EvalTask, optio
     mode: task.mode ?? "act",
     speech: local.stt,
     log,
-    confirm: carefulUser(task),
+    confirm: carefulUser(task, desktop),
     ...options.client,
   });
   await client.connect();

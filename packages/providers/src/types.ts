@@ -108,6 +108,8 @@ export type ChatStreamEvent =
       model: string;
       /** Provider-specific stop reason, for diagnostics. */
       rawStopReason?: string;
+      /** The response's content block types in order, as the provider named them (diagnostics; names only, no content). */
+      contentBlocks?: string[];
     }
   | { type: "error"; error: ChatError; metrics: StreamMetrics; usage?: ChatUsage };
 

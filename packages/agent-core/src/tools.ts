@@ -1,6 +1,6 @@
 /**
  * Planner tools: JSON-Schema tool definitions that mirror the protocol
- * `Action` union (plus say, ask_user, request_frames, done, update_plan and
+ * `Action` union (plus say, ask_user, note, request_frames, done, update_plan and
  * the teaching overlays), and the parser that turns a model tool call into a
  * validated {@link PlannerStep}.
  *
@@ -103,6 +103,9 @@ export const OVERLAY_TOOLS: readonly ToolDefinition[] = [
   tool("clear_overlays", "Teaching: remove all overlays.", {}),
 ];
 
+/** Longest single note the planner may keep (longer notes are cut). */
+export const MAX_NOTE_CHARS = 600;
+
 /** Tools available in every mode. */
 export const CONTROL_TOOLS: readonly ToolDefinition[] = [
   tool("say", "Say one short sentence to the user (spoken aloud). Do not narrate every step.", { text: { type: "string" } }, ["text"]),
@@ -116,6 +119,12 @@ export const CONTROL_TOOLS: readonly ToolDefinition[] = [
     "request_frames",
     "Ask for fresh perception data when the screen data is missing or stale: a screenshot stream (frames), a new accessibility snapshot (ax) or a page snapshot (dom).",
     { kind: { type: "string", enum: ["frames", "ax", "dom"] } },
+  ),
+  tool(
+    "note",
+    "Remember values read on screen that you will still need after the screen changes, e.g. before switching page or app to copy data. Only the current screen is shown to you; notes stay with you until the task ends. Copy values exactly.",
+    { text: { type: "string", description: "The values, e.g. \"NW-1042: renewal premium 712, renewal date 2027-01-09\"." } },
+    ["text"],
   ),
   tool(
     "update_plan",
@@ -142,9 +151,17 @@ export const CONTROL_TOOLS: readonly ToolDefinition[] = [
   ),
 ];
 
+/** What decides which tools the planner is offered beyond the session mode. */
+export interface ToolAvailability {
+  /** False when the workspace policy or the client rules out script actions; the `script` tool is then not offered. */
+  scripts?: boolean;
+}
+
 /** Tools offered to the planner in a session mode. Teach mode has no action tools. */
-export function toolsForMode(mode: SessionMode): ToolDefinition[] {
-  return mode === "teach" ? [...OVERLAY_TOOLS, ...CONTROL_TOOLS] : [...ACTION_TOOLS, ...CONTROL_TOOLS];
+export function toolsForMode(mode: SessionMode, availability: ToolAvailability = {}): ToolDefinition[] {
+  if (mode === "teach") return [...OVERLAY_TOOLS, ...CONTROL_TOOLS];
+  const actions = availability.scripts === false ? ACTION_TOOLS.filter((t) => t.name !== "script") : ACTION_TOOLS;
+  return [...actions, ...CONTROL_TOOLS];
 }
 
 /** Map a planner tool name to the protocol action type, if it is an action tool. */
@@ -162,6 +179,7 @@ export type PlannerStep =
   | { kind: "action"; call: ToolCall; action: Action; description?: string; settle: boolean }
   | { kind: "say"; call: ToolCall; text: string }
   | { kind: "ask_user"; call: ToolCall; question: string }
+  | { kind: "note"; call: ToolCall; text: string }
   | { kind: "request"; call: ToolCall; what: "frames" | "ax" | "dom" }
   | { kind: "plan"; call: ToolCall; goal?: string; steps: { description: string; status: PlanStepStatus }[] }
   | { kind: "overlay"; call: ToolCall; items: OverlayItem[] }
@@ -274,6 +292,10 @@ export function parseToolCall(call: ToolCall, mode: SessionMode, parseError?: st
     case "ask_user": {
       const question = str(args["question"]);
       return question !== undefined ? { kind: "ask_user", call, question: question.slice(0, 4000) } : { kind: "invalid", call, error: "ask_user requires question" };
+    }
+    case "note": {
+      const text = str(args["text"]);
+      return text !== undefined ? { kind: "note", call, text: text.slice(0, MAX_NOTE_CHARS) } : { kind: "invalid", call, error: "note requires text" };
     }
     case "request_frames": {
       const kind = str(args["kind"]) ?? "frames";

@@ -10,7 +10,8 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "bench": "tsx src/cli.ts"
+    "bench": "tsx src/cli.ts",
+    "guard-check": "tsx src/guard-check.ts"
   },
   "dependencies": {
     "@freefall/agent-core": "workspace:*",

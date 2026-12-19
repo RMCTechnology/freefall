@@ -13,6 +13,7 @@ export type MessageKey =
   | "stuck"
   | "limit"
   | "providerError"
+  | "modelRefusal"
   | "takeoverPaused"
   | "injectionPrompt"
   | "blockedHandoff"
@@ -41,6 +42,10 @@ const MESSAGES: Record<MessageKey, Record<Lang, string>> = {
   providerError: {
     en: "I lost the connection to the model and stopped. Please try again.",
     tr: "Model bağlantısı koptu ve durdum. Lütfen tekrar deneyin.",
+  },
+  modelRefusal: {
+    en: "The model declined to go on with this request, so I stopped. Nothing further was done.",
+    tr: "Model bu isteğe devam etmeyi reddetti, bu yüzden durdum. Başka bir işlem yapılmadı.",
   },
   takeoverPaused: { en: "You have control. I've paused.", tr: "Kontrol sizde. Durakladım." },
   injectionPrompt: {

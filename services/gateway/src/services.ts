@@ -104,7 +104,11 @@ export function createServices(config: GatewayConfig, overrides: ServiceOverride
       onRejected: (violations) => logger.warn("telemetry.rejected", { count: violations.length }),
     });
 
-  const providers = createProviderSetup({ ...(overrides.registry !== undefined ? { registry: overrides.registry } : {}), ...overrides.providerOptions });
+  const providers = createProviderSetup({
+    ...(overrides.registry !== undefined ? { registry: overrides.registry } : {}),
+    ...overrides.providerOptions,
+    registryOptions: { anthropic: { effort: config.anthropicEffort }, ...overrides.providerOptions?.registryOptions },
+  });
   const auth = new Authenticator({
     ...(config.jwtHs256Secret !== undefined ? { hs256Secret: config.jwtHs256Secret } : {}),
     ...(config.jwtRs256PublicKey !== undefined ? { rs256PublicKey: config.jwtRs256PublicKey } : {}),

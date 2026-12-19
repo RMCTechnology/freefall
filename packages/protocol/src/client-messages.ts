@@ -20,6 +20,8 @@ export const ClientInfo = z.object({
   osVersion: z.string().max(64),
   /** Primary display size in points, for coordinate sanity checks. */
   display: z.object({ w: z.number().positive(), h: z.number().positive(), scale: z.number().positive() }).optional(),
+  /** IANA time zone of the user's machine (e.g. `Europe/Istanbul`), so the agent resolves "Friday" or "tomorrow" in the user's zone. */
+  timeZone: z.string().regex(/^[A-Za-z][A-Za-z0-9_+\-]*(?:\/[A-Za-z0-9_+\-]+){0,2}$/).max(64).optional(),
 });
 export type ClientInfo = z.infer<typeof ClientInfo>;
 

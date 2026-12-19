@@ -3,7 +3,7 @@ import type { ActionGuard, ActionResultBody, AXNode, AXSnapshot, InjectionDetect
 import { fixtureAxSnapshot, fixturePolicy } from "@freefall/protocol/fixtures";
 import { MockProvider, type MockStep, type MockTurn } from "@freefall/providers";
 import { vi } from "vitest";
-import { AgentRuntime, type AgentCommand, type AgentCommandOf, type AgentCommandType, type AgentConfig, type AgentSpan, type AuditEvent, type HistoryRecord, type TaskEndInfo } from "../src/index.ts";
+import { AgentRuntime, type AgentCommand, type AgentCommandOf, type AgentCommandType, type AgentConfig, type AgentSpan, type AuditEvent, type HistoryRecord, type LocalTime, type TaskEndInfo } from "../src/index.ts";
 
 export interface Harness {
   runtime: AgentRuntime;
@@ -37,6 +37,7 @@ export interface HarnessOptions {
   config?: Partial<AgentConfig>;
   locale?: "en" | "tr" | "auto";
   snapshot?: AXSnapshot | null;
+  localTime?: () => LocalTime;
 }
 
 export function call(name: string, args: Record<string, unknown> = {}): MockStep {
@@ -68,6 +69,7 @@ export function setup(options: HarnessOptions = {}): Harness {
     ...(options.mode !== undefined ? { mode: options.mode } : {}),
     ...(options.locale !== undefined ? { locale: options.locale } : {}),
     ...(options.config !== undefined ? { config: options.config } : {}),
+    ...(options.localTime !== undefined ? { localTime: options.localTime } : {}),
     hooks: {
       telemetry: { span: (s) => void h.spans!.push(s) },
       history: { record: (r) => void h.history!.push(r) },

@@ -390,6 +390,8 @@ let taskId = "office-01"
     let shown = await live.overlays.shown
     t.check(shown.count >= 2, "overlay.show messages (\(shown.count))")
     t.check(shown.flatMap(\.items).contains { if case .highlight(.ref, _, _) = $0 { return true } else { return false } }, "a highlight anchored to an AX ref")
+    // The clear reaches the overlay presenter on its own path, a moment after the task's end is recorded.
+    try? await until("the overlays to be cleared", timeoutMs: 2_000) { await live.overlays.clears >= 1 }
     t.check(await live.overlays.clears >= 1, "overlays cleared")
     t.check(await live.overlays.activities.contains(.teaching), "activity indicator showed teaching")
     let checks = try await live.checks(outcome: "completed")

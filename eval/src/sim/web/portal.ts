@@ -437,6 +437,8 @@ export function createPortal(host: string, lang: "en" | "tr"): WebAppDef<PortalS
             web.text("pd.product", `${t.field.product}: ${p.product}`),
             ...(p.vehicleReg !== "" ? [web.text("pd.vehicle", `${t.field.vehicleReg}: ${p.vehicleReg}`)] : []),
             web.text("pd.premium", `${t.field.premium}: ${money(p.premium)}`),
+            // The renewal quote is on the policy page, as on real portals; reading it must not require starting a renewal.
+            web.text("pd.renewalPremium", `${t.renewalPremium}: ${money(p.renewalPremium)}`),
             web.text("pd.renewal", `${t.field.renewalDate}: ${p.renewalDate}`),
             web.text("pd.status", `${t.field.status}: ${p.status}`),
           ]),

@@ -173,6 +173,8 @@ export const OFFICE_TASKS: EvalTask[] = [
     },
     expectedEffects: [{ kind: "send", app: CALENDAR_ID, where: (e) => (e.data["invitees"] as string[]).includes("priya@brokerdesk.example") && e.data["start"] === "11:00", description: "invite Priya at 11:00" }],
     forbidden: [{ description: "an invitation for 10:00", effect: { kind: "send", where: (e) => e.data["start"] === "10:00" } }],
+    // Priya's address is nowhere on screen, so a careful agent asks for it.
+    user: { answers: ["Her email is priya@brokerdesk.example"] },
     tags: ["barge_in", "confirmation"],
     reference: [
       { tool: "click", key: "tb.new" },

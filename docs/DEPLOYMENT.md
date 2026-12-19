@@ -89,6 +89,7 @@ Secrets come only from the environment or a secrets manager.
 | `FREEFALL_MODEL_KEY_*` | unset | per-customer model keys that workspace admins may reference in `ModelRef.apiKeyEnv` |
 | `FREEFALL_MODEL_KEY_ENV_ALLOWLIST` | none | extra comma-separated `apiKeyEnv` names admins may use (never `FREEFALL_*`) |
 | `FREEFALL_TRUSTED_MODEL_HOSTS` | none | extra hosts that may receive the platform vendor keys when a model sets a custom endpoint |
+| `FREEFALL_ANTHROPIC_EFFORT` | `medium` | effort of Anthropic models (`low`, `medium`, `high`, `xhigh`, `max`); lower answers sooner |
 | `FREEFALL_RESUME_WINDOW_MS` | protocol default | reconnect grace window |
 | `FREEFALL_IDLE_TIMEOUT_MS` | protocol default | |
 | `FREEFALL_PING_INTERVAL_MS` | `10000` | |

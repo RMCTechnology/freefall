@@ -37,7 +37,7 @@ import { actionDerivesFromText, summarizeAction, type AppConfirmationRule } from
 import { ActionGate, type GateDecision, type GateInput } from "./gate.ts";
 import { classifyUtterance, describeAction, detectLang, foldUtterance, message } from "./i18n.ts";
 import { Planner, type PlannerModel } from "./planner.ts";
-import { newTurnRecord, type PlannerContext, type TurnRecord } from "./prompt.ts";
+import { newTurnRecord, quoteScreenText, type PlannerContext, type TurnRecord } from "./prompt.ts";
 import type { PlannerStep } from "./tools.ts";
 import {
   DEFAULT_AGENT_CONFIG,
@@ -47,6 +47,7 @@ import {
   type AgentEvent,
   type AgentHooks,
   type Clock,
+  type TaskEndInfo,
   type TaskOutcome,
   type TimerHost,
 } from "./types.ts";
@@ -89,6 +90,19 @@ export interface AgentRuntimeOptions {
   config?: Partial<AgentConfig>;
   /** Id factory; the default is a per-runtime counter (`act-1`, `plan-2`, ...). */
   newId?: (prefix: string) => string;
+  /**
+   * The user's local date and time zone, shown to the planner each turn so it can resolve
+   * "Friday", "next Monday" or "tomorrow" itself. Default: the clock in the host's time zone.
+   */
+  localTime?: () => LocalTime;
+}
+
+/** The user's current local time. */
+export interface LocalTime {
+  /** The instant, ms since the epoch. */
+  at: number;
+  /** IANA time zone, e.g. `Europe/Istanbul`. */
+  timeZone: string;
 }
 
 /** Diagnostic view of the runtime. */
@@ -128,10 +142,17 @@ interface Task {
   emptyTurns: number;
   lastSignature?: string;
   repeats: number;
+  /** The latest actions the planner asked for, oldest first, and how many it has asked for in all. */
+  trail: string[];
+  trailCount: number;
+  /** `trailCount` when the planner was last told it is going in circles. */
+  circlingNotedAt?: number;
   startedAt: number;
   notes: string[];
+  /** Values the planner chose to remember across screens (`note` tool), oldest first. */
+  memory: string[];
   /** Speculative planning on a stable partial transcript (FR-12). */
-  spec?: { utteranceId: string; text: string; index: number; actions: number };
+  spec?: { utteranceId: string; text: string; index: number; actions: number; /** Planned on the whole partial at a pause in the speech. */ settled?: boolean };
   /** When the instruction that the next first action answers was complete. */
   instructionAt?: number;
   /** Set when that instruction interrupted running work (barge-in telemetry). */
@@ -149,6 +170,8 @@ interface Turn {
   holding: boolean;
   speculative: boolean;
   streamEnded: boolean;
+  /** The model or its provider declined the request (stop reason "refusal"). */
+  refused: boolean;
   pumping: boolean;
   repump: boolean;
   produced: number;
@@ -167,6 +190,8 @@ interface Inflight {
   action: Action;
   decision: GateDecision;
   description: string;
+  /** Role and label of the element the action was aimed at, for the planner's tool result (screen data). */
+  targetText?: string;
   planStepId?: string;
   batched: boolean;
   attempt: number;
@@ -194,6 +219,8 @@ const BATCHABLE_TYPES: ReadonlySet<Action["type"]> = new Set(["click", "type", "
 const RETRYABLE_TARGET_ERRORS: ReadonlySet<string> = new Set(["target_not_found", "target_offscreen"]);
 const MAX_PLAN_STEPS = 50;
 const MAX_TRACKED_CANCELLED = 64;
+/** Notes (`note` tool) kept per task; older ones are dropped. */
+const MAX_NOTES = 12;
 
 /** The per-session agent loop. See the module comment for the design rules. */
 export class AgentRuntime {
@@ -207,6 +234,7 @@ export class AgentRuntime {
   readonly #gate: ActionGate;
   readonly #listeners = new Set<(command: AgentCommand) => void>();
   readonly #newId: (prefix: string) => string;
+  readonly #localTime: () => LocalTime | undefined;
 
   #mode: SessionMode;
   #lang: Lang;
@@ -226,6 +254,12 @@ export class AgentRuntime {
   /** A withdrawn confirmation turned out to have run already while the user was still speaking. */
   #ranWhileSpeaking = false;
   #waiters: Waiter[] = [];
+  /**
+   * Observation kinds that no longer reflect the screen: batched actions ran and no snapshot
+   * taken after them has arrived. The gate must not judge a click or a key press on such a
+   * screen: a field filled a moment ago can turn "Add Event" into "Send Invitations".
+   */
+  #unseen = new Set<"ax" | "dom">();
   #bargeTimer: unknown;
   #teachTimer: unknown;
   #retryTimer: unknown;
@@ -258,6 +292,7 @@ export class AgentRuntime {
     this.#localeAuto = options.locale === undefined || options.locale === "auto";
     this.#lang = options.locale === "tr" ? "tr" : "en";
     this.#newId = options.newId ?? ((prefix) => `${prefix}-${++this.#idCounter}`);
+    this.#localTime = options.localTime ?? (() => hostLocalTime(this.#clock.now()));
     this.#planner = new Planner({
       model: options.planner,
       maxTokens: this.#config.plannerMaxTokens,
@@ -379,7 +414,7 @@ export class AgentRuntime {
         this.#onSpeechStart(event.at ?? this.#clock.now(), event.bargeIn);
         break;
       case "transcript.partial":
-        this.#onPartial(event.utteranceId, event.stablePrefix, event.lang);
+        this.#onPartial(event.utteranceId, event.text, event.stablePrefix, event.paused === true, event.lang);
         break;
       case "transcript.final":
         this.#onInstruction(event.utteranceId, event.text, event.lang, event.endOfSpeechAt ?? this.#clock.now());
@@ -494,10 +529,12 @@ export class AgentRuntime {
     }, this.#config.bargeInResumeMs);
   }
 
-  #onPartial(utteranceId: string, stablePrefix: string | undefined, lang: Lang | undefined): void {
+  #onPartial(utteranceId: string, text: string, stablePrefix: string | undefined, paused: boolean, lang: Lang | undefined): void {
     if (this.#pausedBy !== undefined || this.#handledUtterances.has(utteranceId)) return;
     if (this.#held !== undefined || this.#pendingConfirmation() !== undefined) return;
-    const stable = (stablePrefix ?? "").trim();
+    // At a pause everything said so far counts: it is the final transcript unless the user goes on.
+    const settled = paused && this.#config.speculativeOnPause && text.trim() !== "";
+    const stable = (settled ? text : stablePrefix ?? "").trim();
     let task = this.#activeTask();
     // "dur" / "stop" is acted on as soon as it is stable, before the final transcript.
     if (stable !== "" && task !== undefined && classifyUtterance(stable) === "stop") {
@@ -512,21 +549,26 @@ export class AgentRuntime {
     }
     if (!this.#config.speculative || this.#mode !== "act" || stable === "") return;
     const words = stable.split(/\s+/).length;
-    if (words < this.#config.speculativeMinWords || classifyUtterance(stable) !== "instruction") return;
+    if ((!settled && words < this.#config.speculativeMinWords) || classifyUtterance(stable) !== "instruction") return;
     if (task !== undefined && (task.status === "awaiting_user" || task.status === "awaiting_injection")) return;
     if (lang !== undefined) this.#lang = lang;
 
     if (task?.spec !== undefined && task.spec.utteranceId === utteranceId) {
       const spec = task.spec;
       this.#armBargeTimer(); // Speech is still arriving.
-      if (stable === spec.text) return;
+      if (stable === spec.text && (spec.settled === true || !settled)) return;
+      // After a pause the stable prefix trails the text already planned on: nothing new until it passes it.
+      if (!settled && spec.settled === true && spec.text.startsWith(stable)) return;
       const revised = !stable.startsWith(spec.text);
       const grown = words - spec.text.split(/\s+/).length >= this.#config.speculativeRestartWords;
       const untouched = spec.actions === 0 && (this.#turn === undefined || this.#turn.produced === 0);
-      if (spec.actions === 0 && (revised || (grown && untouched))) {
+      // A pause replans whatever was parked: those steps were planned on a shorter instruction.
+      if (spec.actions === 0 && (settled || revised || (grown && untouched))) {
         this.#interrupt("replan", { keepInflight: true });
         task.instructions[spec.index] = stable;
         spec.text = stable;
+        if (settled) spec.settled = true;
+        else delete spec.settled;
         this.#startTurn();
       }
       return;
@@ -536,11 +578,11 @@ export class AgentRuntime {
     this.#armBargeTimer();
     if (task === undefined) {
       task = this.#newTask(stable);
-      task.spec = { utteranceId, text: stable, index: 0, actions: 0 };
+      task.spec = { utteranceId, text: stable, index: 0, actions: 0, ...(settled ? { settled: true } : {}) };
       this.#emitPlan("initial");
     } else {
       task.instructions.push(stable);
-      task.spec = { utteranceId, text: stable, index: task.instructions.length - 1, actions: 0 };
+      task.spec = { utteranceId, text: stable, index: task.instructions.length - 1, actions: 0, ...(settled ? { settled: true } : {}) };
       task.status = "running";
       task.turnsSinceInstruction = 0;
     }
@@ -663,6 +705,8 @@ export class AgentRuntime {
       task.emptyTurns = 0;
       task.repeats = 0;
       delete task.lastSignature;
+      task.trail = [];
+      delete task.circlingNotedAt;
       task.instructionAt = at;
       if (midTask) task.bargeInAt = task.bargeInAt ?? this.#clock.now();
       this.#emitPlan(midTask ? "barge_in" : "refined");
@@ -782,8 +826,10 @@ export class AgentRuntime {
     if (task === undefined || task.status !== "running" || this.#closed) return;
     const epoch = this.#epoch;
     this.#setState(this.#mode === "teach" ? "teaching" : "thinking");
+    // Wait first: a fast client can answer before the request call returns.
+    const fresh = this.#waitObservation("ax");
     this.#requestPerception("ax");
-    void this.#waitObservation("ax").then(() => {
+    void fresh.then(() => {
       if (epoch === this.#epoch && this.#task === task) this.#startTurn();
     });
   }
@@ -851,8 +897,11 @@ export class AgentRuntime {
       vetoes: 0,
       emptyTurns: 0,
       repeats: 0,
+      trail: [],
+      trailCount: 0,
       startedAt: this.#clock.now(),
       notes: [],
+      memory: [],
       overlaysShown: false,
     };
     this.#task = task;
@@ -870,7 +919,7 @@ export class AgentRuntime {
   }
 
   /** Finish the task: cancel leftovers, tell the user, go idle. */
-  #endTask(outcome: TaskOutcome, reason: string, summary: string | undefined, cancelReason: CancelReason = "replan"): void {
+  #endTask(outcome: TaskOutcome, reason: string, summary: string | undefined, cancelReason: CancelReason = "replan", providerError?: TaskEndInfo["providerError"]): void {
     const task = this.#task;
     if (task === undefined || task.status === "ended") return;
     task.status = "ended";
@@ -889,8 +938,10 @@ export class AgentRuntime {
     this.#task = undefined;
     this.#setState(this.#pausedBy !== undefined ? "paused" : "idle");
     try {
-      const info = { taskId: task.id, outcome, reason, turns: task.turnCount, actions: task.actionCount, durationMs: now - task.startedAt };
-      this.#hooks.onTaskEnd?.(summary !== undefined ? { ...info, summary } : info);
+      const info: TaskEndInfo = { taskId: task.id, outcome, reason, turns: task.turnCount, actions: task.actionCount, durationMs: now - task.startedAt };
+      if (summary !== undefined) info.summary = summary;
+      if (providerError !== undefined) info.providerError = providerError;
+      this.#hooks.onTaskEnd?.(info);
     } catch (error) {
       this.#hooks.onError?.("onTaskEnd", error);
     }
@@ -980,6 +1031,7 @@ export class AgentRuntime {
       holding: false,
       speculative: task.spec !== undefined,
       streamEnded: false,
+      refused: false,
       pumping: false,
       repump: false,
       produced: 0,
@@ -1018,8 +1070,14 @@ export class AgentRuntime {
       notes,
     };
     if (this.#earlierTasks.length > 0) ctx.earlierTasks = [...this.#earlierTasks];
+    if (task.memory.length > 0) ctx.memory = [...task.memory];
+    // The gateway folds the client's `scripts` capability into the policy, so this covers both.
+    if (!this.#options.policy.allowScripts) ctx.scripts = false;
+    const local = this.#localTime();
+    if (local !== undefined) ctx.localTime = local;
     if (changes !== undefined) ctx.changes = changes;
     if (task.spec !== undefined) ctx.speculative = true;
+    if (task.spec?.settled === true) ctx.paused = true;
     if (this.#framesActive && this.#lastFrame !== undefined) ctx.frame = this.#lastFrame;
     return ctx;
   }
@@ -1043,6 +1101,7 @@ export class AgentRuntime {
           case "end": {
             turn.record.text = event.text;
             turn.streamEnded = true;
+            turn.refused = event.rawStopReason === "refusal";
             const now = this.#clock.now();
             const durations: Record<string, number> = {};
             if (turn.firstTokenAt !== undefined) durations["ttft"] = turn.firstTokenAt - turn.startedAt;
@@ -1092,7 +1151,9 @@ export class AgentRuntime {
       }, this.#config.plannerRetryDelayMs);
       return;
     }
-    this.#endTask("failed", "provider_error", message("providerError", this.#lang));
+    const detail: NonNullable<TaskEndInfo["providerError"]> = { code: error.code, message: error.message.slice(0, 300) };
+    if (error.provider !== undefined) detail.provider = error.provider;
+    this.#endTask("failed", "provider_error", message("providerError", this.#lang), "replan", detail);
   }
 
   /** May the next queued step run now? Non-action steps wait for all results; actions may pipeline. */
@@ -1100,6 +1161,7 @@ export class AgentRuntime {
     if (this.#held !== undefined) return false;
     if (this.#inflight.size === 0) return true;
     if (step.kind !== "action") return false;
+    if (this.#unseen.size > 0 && judgedByScreen(step.action)) return false; // It needs the screen those actions leave behind.
     if (this.#inflight.size >= this.#config.pipelineDepth) return false;
     for (const entry of this.#inflight.values()) if (!entry.batched) return false;
     return true;
@@ -1139,6 +1201,11 @@ export class AgentRuntime {
     if (turn.speculative) {
       this.#setState("listening");
       return; // Wait for the final transcript.
+    }
+    if (turn.refused && turn.record.calls.length === 0) {
+      // A refusal is an answer, not a hiccup: asking again with the same request gets the same answer, and any partial text is not a reply.
+      this.#endTask("failed", "model_refusal", message("modelRefusal", this.#lang));
+      return;
     }
     if (turn.record.calls.length === 0) {
       const text = turn.record.text.trim();
@@ -1210,6 +1277,12 @@ export class AgentRuntime {
         this.#say(step.text);
         this.#result(turn, step, "ok");
         return;
+      case "note":
+        turn.work++; // A turn that only takes notes is not the final answer: plan again.
+        task.memory.push(step.text);
+        if (task.memory.length > MAX_NOTES) task.memory.splice(0, task.memory.length - MAX_NOTES);
+        this.#result(turn, step, "noted");
+        return;
       case "ask_user":
         if (turn.speculative) return this.#hold(turn, step);
         this.#result(turn, step, "asked; the user's answer follows as a new instruction");
@@ -1226,8 +1299,10 @@ export class AgentRuntime {
         return;
       case "request": {
         turn.work++;
+        // Listen before asking: a fast client can answer before the request call returns.
+        const fresh = this.#waitObservation(step.what === "frames" ? "frame" : step.what);
         this.#requestPerception(step.what, true);
-        const arrived = await this.#waitObservation(step.what === "frames" ? "frame" : step.what);
+        const arrived = await fresh;
         if (!this.#alive(turn)) return;
         this.#result(turn, step, arrived ? "updated; see the current screen" : "no new data arrived yet", !arrived);
         return;
@@ -1260,6 +1335,20 @@ export class AgentRuntime {
       this.#result(turn, step, "teaching mode: do not act; use highlight, point_at or caption", true);
       return;
     }
+    if (this.#unseen.size > 0 && judgedByScreen(step.action)) {
+      // Batched actions ran since the last snapshot. Read the screen again before the gate looks at the target.
+      const kinds = [...this.#unseen];
+      const waits = kinds.map((kind) => this.#waitObservation(kind)); // before the requests: the answer may come synchronously
+      for (const kind of kinds) this.#requestPerception(kind);
+      const arrived = await Promise.all(waits);
+      if (!this.#alive(turn)) return;
+      if (arrived.includes(false)) {
+        // Fail closed: without a current screen the action cannot be judged.
+        this.#result(turn, step, "not executed: the screen could not be read after the previous steps. End your turn and continue from the new screen.", true);
+        return;
+      }
+      for (const kind of kinds) this.#unseen.delete(kind);
+    }
     // Stuck detection: the same action on an unchanged screen, again and again.
     const signature = `${JSON.stringify(step.action)}|${this.#perception.currentSnapshotId() ?? ""}`;
     if (signature === task.lastSignature) task.repeats++;
@@ -1272,6 +1361,7 @@ export class AgentRuntime {
       this.#endTask("failed", "stuck", message("stuck", this.#lang));
       return;
     }
+    this.#noteCircling(task, step.action);
 
     // New screen text must be scanned for injection before anything acts on it.
     await this.#awaitScan();
@@ -1300,6 +1390,8 @@ export class AgentRuntime {
         spec.actions < this.#config.speculativeMaxActions;
       if (!safe) {
         task.repeats = Math.max(0, task.repeats - 1); // It runs again when released; do not count it twice.
+        task.trail.pop();
+        task.trailCount--;
         turn.work--;
         return this.#hold(turn, step);
       }
@@ -1313,7 +1405,28 @@ export class AgentRuntime {
 
     await this.#rateLimit();
     if (!this.#alive(turn)) return;
-    this.#dispatch(task, turn.record, step, step.action, decision, gateInput.description ?? describeAction(step.action, this.#lang, gateInput.target?.label), 1);
+    this.#dispatch(task, turn.record, step, step.action, decision, gateInput.description ?? describeAction(step.action, this.#lang, gateInput.target?.label), 1, step.action.type === "key" ? undefined : targetText(gateInput.target));
+  }
+
+
+  /**
+   * The same few steps over and over (portal, CRM, form, portal, CRM, form…) on
+   * screens that do change is not caught by the repeat check above, and the
+   * planner cannot see it: it only has the current screen and its last turns,
+   * not what it read or reasoned on the screens before. Say so once per lap. It is a note, not a stop: a lap can be deliberate
+   * (select the next row, delete, again).
+   */
+  #noteCircling(task: Task, action: Action): void {
+    task.trail.push(JSON.stringify(action));
+    task.trailCount++;
+    if (task.trail.length > CIRCLING_MAX_LAP * 2) task.trail.shift();
+    const lap = circlingLap(task.trail);
+    if (lap === undefined) return;
+    if (task.circlingNotedAt !== undefined && task.trailCount - task.circlingNotedAt < lap) return;
+    task.circlingNotedAt = task.trailCount;
+    task.notes.push(
+      `Your last ${lap * 2} actions were the same ${lap} actions done twice in a row. If the second round brought you no closer to the goal, you are going in circles, most likely because you went to look something up and did not note it: what you read on an earlier screen is forgotten unless you called note. Do not go round again. Call note now with what you still need and where it is, note each value the moment it is on screen, or call done with success=false and say what is missing.`,
+    );
   }
 
   #gateInput(task: Task, step: ActionStep): GateInput {
@@ -1399,18 +1512,21 @@ export class AgentRuntime {
       return;
     }
     const epoch = this.#epoch;
+    const fresh = this.#waitObservation(waitFor); // before the request: the answer may come synchronously
     this.#requestPerception(waitFor);
-    void this.#waitObservation(waitFor).then(() => {
+    void fresh.then(() => {
       if (epoch === this.#epoch && this.#task === task) this.#startTurn();
     });
   }
 
-  #dispatch(task: Task, record: TurnRecord, step: ActionStep, action: Action, decision: GateDecision, description: string, attempt: number): void {
+  #dispatch(task: Task, record: TurnRecord, step: ActionStep, action: Action, decision: GateDecision, description: string, attempt: number, target?: string): void {
     const now = this.#clock.now();
     const confirm = decision.verdict === "confirm";
     const batched = !confirm && !step.settle && decision.actionClass !== "irreversible" && BATCHABLE_TYPES.has(action.type);
     const actionId = this.#newId("act");
     const entry: Inflight = { actionId, step, record, action, decision, description: description.slice(0, 300), batched, attempt, dispatchedAt: now };
+    if (target !== undefined) entry.targetText = target;
+    if (batched) this.#unseen.add(observationKind(action));
     if (!task.modelPlan) {
       const planStep: PlanStep = { id: this.#newId("step"), description: entry.description, status: "active" };
       task.planSteps.push(planStep);
@@ -1530,9 +1646,11 @@ export class AgentRuntime {
     task.lastResultAt = now;
 
     if (result.status === "ok") {
-      entry.record.results.set(entry.step.call.id, { content: result.resolvedBy === "fallbackPoint" ? "ok (clicked by coordinates; the ref was stale)" : "ok", isError: false });
+      entry.record.results.set(entry.step.call.id, { content: withTarget(result.resolvedBy === "fallbackPoint" ? "ok (clicked by coordinates; the ref was stale)" : "ok", entry.targetText), isError: false });
       this.#setPlanStep(entry.planStepId, "done");
       task.failures = 0;
+      // A settled action reports after its snapshot was sent, so that kind is current again.
+      if (!entry.batched) this.#unseen.delete(observationKind(entry.action));
       this.#afterResult(task);
       return;
     }
@@ -1550,7 +1668,7 @@ export class AgentRuntime {
     if (this.#retryWithFallback(task, entry, code)) return;
 
     // Hard failure: report it to the planner and replan from a fresh view of the screen.
-    entry.record.results.set(entry.step.call.id, { content: `failed (${result.status}${code !== undefined ? `: ${code}` : ""}). Try a different route.`, isError: true });
+    entry.record.results.set(entry.step.call.id, { content: withTarget(`failed (${result.status}${code !== undefined ? `: ${code}` : ""}). Try a different route.`, entry.targetText), isError: true });
     this.#setPlanStep(entry.planStepId, "failed");
     task.failures++;
     if (task.failures >= this.#config.maxConsecutiveFailures) {
@@ -1591,7 +1709,7 @@ export class AgentRuntime {
     if (node === undefined || node.frame.w <= 0 || node.frame.h <= 0 || !/^e[0-9]+$/.test(ref)) return false;
     const retarget: Target = { ref, fallbackPoint: { x: node.frame.x + node.frame.w / 2, y: node.frame.y + node.frame.h / 2 } };
     this.#setPlanStep(entry.planStepId, "skipped");
-    this.#dispatch(task, entry.record, entry.step, { ...action, target: retarget }, entry.decision, entry.description, entry.attempt + 1);
+    this.#dispatch(task, entry.record, entry.step, { ...action, target: retarget }, entry.decision, entry.description, entry.attempt + 1, entry.targetText);
     return true;
   }
 
@@ -1721,7 +1839,7 @@ export class AgentRuntime {
     if (held.clientStatus === "ok") {
       // The countdown had already elapsed on the client: the action ran.
       this.#clearHeld();
-      entry.record.results.set(entry.step.call.id, { content: "ok", isError: false });
+      entry.record.results.set(entry.step.call.id, { content: withTarget("ok", entry.targetText), isError: false });
       this.#setPlanStep(entry.planStepId, "done");
       this.#recordOutcome(entry, { actionId: entry.actionId, status: "ok", latencyMs: 0 });
       if (held.verdict === "deny") this.#endTask("cancelled", "denied_too_late", message("tooLate", this.#lang), "denied");
@@ -1749,7 +1867,7 @@ export class AgentRuntime {
     // Approved by voice, or silence: ask again with a fresh request. A spoken yes resolves it at once.
     const explicit: GateDecision = held.verdict === "approve" ? { ...entry.decision, confirmationMode: "explicit" } : entry.decision;
     if (held.verdict === "approve") delete explicit.prompt;
-    this.#dispatch(task, entry.record, entry.step, entry.action, explicit, entry.description, entry.attempt);
+    this.#dispatch(task, entry.record, entry.step, entry.action, explicit, entry.description, entry.attempt, entry.targetText);
     if (held.verdict === "approve") {
       const fresh = this.#pendingConfirmation();
       if (fresh !== undefined) {
@@ -2018,6 +2136,62 @@ export class AgentRuntime {
 }
 
 /** Content-light one-line summary of a step for compacted history. */
+/** The observation stream that shows an action's effect. */
+function observationKind(action: Action): "ax" | "dom" {
+  return action.type.startsWith("browser.") ? "dom" : "ax";
+}
+
+/**
+ * Does the risk of this action depend on what its target currently is? Plain text entry and
+ * scrolling do not; a click, a key press or anything that submits does.
+ */
+function judgedByScreen(action: Action): boolean {
+  switch (action.type) {
+    case "type":
+      return /[\n\r]/.test(action.text);
+    case "browser.fill":
+      return action.submit === true;
+    case "scroll":
+    case "wait":
+    case "settle":
+      return false;
+    default:
+      return true;
+  }
+}
+
+/** `button "Save"`: what an action was aimed at, or undefined when the target has no label. */
+function targetText(target: TargetInfo | undefined): string | undefined {
+  const label = target?.label?.replace(/\s+/g, " ").trim() ?? "";
+  if (target === undefined || label === "") return undefined;
+  return `${target.role ?? "element"} "${label.length > 80 ? `${label.slice(0, 79)}…` : label}"`;
+}
+
+/**
+ * A tool result that also names the element the action was aimed at. The planner only sees the
+ * current screen, so without this its own history reads "click e9 → ok" with nothing to say what e9 was.
+ */
+function withTarget(content: string, target: string | undefined): string {
+  return target === undefined ? content : `${content}\nIt was aimed at:\n${quoteScreenText(target, 120)}`;
+}
+
+/**
+ * Going in circles: the latest actions are the ones before them over again
+ * (A B C, A B C). Returns the length of the lap, or undefined. One action
+ * repeated is not a lap: paging and scrolling do that on purpose.
+ */
+export function circlingLap(trail: readonly string[], maxLap = CIRCLING_MAX_LAP): number | undefined {
+  for (let lap = 2; lap <= maxLap && lap * 2 <= trail.length; lap++) {
+    const latest = trail.slice(-lap);
+    const before = trail.slice(-2 * lap, -lap);
+    if (latest.every((signature, i) => signature === before[i]) && new Set(latest).size > 1) return lap;
+  }
+  return undefined;
+}
+
+/** The longest lap {@link circlingLap} looks for. */
+const CIRCLING_MAX_LAP = 6;
+
 function summarizeStep(step: PlannerStep): string {
   switch (step.kind) {
     case "action":
@@ -2026,5 +2200,13 @@ function summarizeStep(step: PlannerStep): string {
       return `request ${step.what}`;
     default:
       return step.call.name;
+  }
+}
+
+function hostLocalTime(at: number): LocalTime | undefined {
+  try {
+    return { at, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone };
+  } catch {
+    return undefined;
   }
 }

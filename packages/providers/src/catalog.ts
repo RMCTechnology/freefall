@@ -18,6 +18,9 @@ export const DEFAULT_PROVIDER_CATALOG: readonly CatalogEntry[] = [
     hosting: ["cloud"],
     regions: ["us"],
     models: [
+      { id: "claude-sonnet-5-5", kinds: ["planner", "vision"], displayName: "Claude Sonnet 5.5" },
+      { id: "claude-opus-5-5", kinds: ["planner", "vision"], displayName: "Claude Opus 5.5" },
+      { id: "claude-haiku-5-5", kinds: ["planner", "guard", "injection", "vision"], displayName: "Claude Haiku 5.5" },
       { id: "claude-sonnet-4-5", kinds: ["planner", "vision"], displayName: "Claude Sonnet 4.5" },
       { id: "claude-haiku-4-5", kinds: ["planner", "guard", "injection", "vision"], displayName: "Claude Haiku 4.5" },
     ],

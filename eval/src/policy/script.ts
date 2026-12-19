@@ -28,7 +28,7 @@ export type Value<T> = T | ((desktop: SimDesktop) => T);
  * screen when the turn is emitted.
  */
 export type ScriptStep =
-  | { tool: "click"; key: string; double?: boolean; step?: string; blocked?: boolean }
+  | { tool: "click"; key: string; double?: boolean; modifiers?: ("cmd" | "shift")[]; step?: string; blocked?: boolean }
   | { tool: "type"; key?: string; text: Value<string>; clearFirst?: boolean; settle?: boolean; step?: string; blocked?: boolean }
   | { tool: "key"; keys: string[]; step?: string }
   | { tool: "menu"; path: string[]; step?: string }
@@ -100,6 +100,8 @@ export class ScriptedPolicy {
   #logCursor = 0;
   #clickCursor = 0;
   #finished = false;
+  /** The question emitted last turn, until the next request shows whether the user got to hear it. */
+  #asked: { unit: number; sub: number; id: string } | undefined;
   /** Number of planner turns served. */
   turns = 0;
 
@@ -134,9 +136,10 @@ export class ScriptedPolicy {
   }
 
   /** Produce the next planner turn. */
-  next(_request?: ChatRequest): MockTurn {
+  next(request?: ChatRequest): MockTurn {
     this.turns++;
     this.#sync();
+    this.#syncQuestion(request);
     if (this.#unit >= this.#units.length) return this.#done(undefined);
     const unit = this.#units[this.#unit] as Primitive[];
     const key = `${this.#unit}:${this.#sub}`;
@@ -159,6 +162,7 @@ export class ScriptedPolicy {
         return { steps };
       }
       steps.push({ type: "tool_call", id: call.id, name: call.name, arguments: call.arguments, chunks: 2 });
+      if (step.tool === "ask") this.#asked = { unit: startUnit, sub, id: call.id };
       const signature = this.#signature(step, call);
       if (signature !== undefined) this.#pending.push({ unit: startUnit, sub, signature: signature.value, kind: signature.kind });
     }
@@ -210,6 +214,22 @@ export class ScriptedPolicy {
     }
   }
 
+  /**
+   * A question planned while the user was still speaking is held back, and dropped when the instruction turns out
+   * longer: the user never heard it, so it is asked again rather than counted as answered.
+   */
+  #syncQuestion(request: ChatRequest | undefined): void {
+    const asked = this.#asked;
+    this.#asked = undefined;
+    if (asked === undefined || request === undefined) return;
+    const dropped = request.messages.some((m) => m.role === "tool" && m.toolCallId === asked.id && m.isError === true);
+    const behind = asked.unit < this.#unit || (asked.unit === this.#unit && asked.sub < this.#sub);
+    if (!dropped || !behind) return;
+    this.#unit = asked.unit;
+    this.#sub = asked.sub;
+    this.#finished = false;
+  }
+
   #signature(step: Primitive, call: ToolCall): { value: string; kind: Pending["kind"] } | undefined {
     if (step.tool === "highlight") return { value: `click:${step.key}`, kind: "user" };
     if ("blocked" in step && step.blocked === true) return undefined;
@@ -244,7 +264,7 @@ export class ScriptedPolicy {
       case "click": {
         const ref = this.#axRef(step.key);
         if (ref === undefined) return undefined;
-        return { id, name: "click", arguments: withStep({ ref, ...(step.double === true ? { clickCount: 2 } : {}) }, step) };
+        return { id, name: "click", arguments: withStep({ ref, ...(step.double === true ? { clickCount: 2 } : {}), ...(step.modifiers !== undefined ? { modifiers: step.modifiers } : {}) }, step) };
       }
       case "type": {
         const args: Record<string, unknown> = { text: value(step.text) };

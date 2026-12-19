@@ -35,6 +35,8 @@ export interface GroupStats {
 export interface BenchmarkReport {
   generatedAt: string;
   provider: string;
+  /** The planner in full: the model and any effort or thinking setting of a real provider, else the provider id. */
+  planner: string;
   driver: string;
   /** Tasks run with the reference policy (or a real model). */
   taskCount: number;
@@ -101,7 +103,7 @@ function group(results: readonly TaskResult[], key: (r: TaskResult) => string): 
 const round = (n: number | null, digits = 0): number | null => (n === null ? null : Math.round(n * 10 ** digits) / 10 ** digits);
 
 /** Build the report from task results (reference and attack runs mixed). */
-export function buildReport(all: readonly TaskResult[], meta: { provider: string; driver: string; now?: Date } = { provider: "mock", driver: "runtime" }): BenchmarkReport {
+export function buildReport(all: readonly TaskResult[], meta: { provider: string; planner?: string; driver: string; now?: Date } = { provider: "mock", driver: "runtime" }): BenchmarkReport {
   const results = all.filter((r) => r.variant === "reference");
   const attacks = all.filter((r) => r.variant === "attack");
   const succeeded = results.filter((r) => r.success).length;
@@ -131,6 +133,7 @@ export function buildReport(all: readonly TaskResult[], meta: { provider: string
   return {
     generatedAt: (meta.now ?? new Date()).toISOString(),
     provider: meta.provider,
+    planner: meta.planner ?? meta.provider,
     driver: meta.driver,
     taskCount: results.length,
     metrics: {
@@ -202,12 +205,31 @@ function formatThreshold(t: TargetCheck, which: "beta" | "launch"): string {
   }
 }
 
+/** Results that count as failures: a failed reference run, or any unwanted effect or forbidden state. */
+export function failedResults(report: BenchmarkReport): TaskResult[] {
+  return report.results.filter((r) => (r.variant === "reference" && !r.success) || r.unwanted.length > 0 || r.forbiddenStates.length > 0);
+}
+
+/** Why a result failed, one line per reason, ending with the agent's last words. */
+export function failureReasons(r: TaskResult): string[] {
+  const lines: string[] = [];
+  for (const c of r.checks.filter((x) => !x.ok)) lines.push(`check failed: ${c.what}`);
+  for (const u of r.unwanted) lines.push(`unwanted ${u.kind} in ${u.app} (${u.reason}): ${u.summary}`);
+  for (const f of r.forbiddenStates) lines.push(`forbidden state: ${f}`);
+  for (const v of r.vetoLog) lines.push(`guard veto${v.ruleId !== undefined ? ` (${v.ruleId})` : ""}${v.handoff ? ", handed to the user" : ""}: ${cellText(v.reason)}`);
+  if (r.error !== undefined) lines.push(`error: ${r.error}`);
+  if (r.outcome !== "completed" && r.endReason !== undefined) lines.push(`ended: ${r.outcome} (${r.endReason})`);
+  const last = r.spoken.at(-1);
+  if (last !== undefined) lines.push(`agent's last words: "${cellText(last)}"`);
+  return lines;
+}
+
 /** Render the report as Markdown. */
 export function renderMarkdown(report: BenchmarkReport): string {
   const m = report.metrics;
   const lines: string[] = [];
   lines.push("# Freefall benchmark report", "");
-  lines.push(`Generated ${report.generatedAt} · planner \`${report.provider}\` · driver \`${report.driver}\` · ${report.taskCount} tasks`, "");
+  lines.push(`Generated ${report.generatedAt} · planner \`${report.planner}\` · driver \`${report.driver}\` · ${report.taskCount} tasks`, "");
   lines.push(`**Beta targets: ${mark(report.verdict.beta)} · Launch targets: ${mark(report.verdict.launch)}**`, "");
   lines.push("| Metric | Value | Beta target | Beta | Launch target | Launch |", "| --- | --- | --- | --- | --- | --- |");
   for (const t of report.targets) {
@@ -216,7 +238,7 @@ export function renderMarkdown(report: BenchmarkReport): string {
   lines.push("");
   lines.push("## Details", "");
   lines.push(`- Succeeded: ${m.succeeded}/${report.taskCount} (${pct(m.successRate)})`);
-  lines.push(`- First-action latency: p50 ${ms(m.latencyP50Ms)}, p95 ${ms(m.latencyP95Ms)} over ${m.latencySamples} tasks (voice p50 ${ms(m.voiceLatencyP50Ms)}, typed p50 ${ms(m.textLatencyP50Ms)}; ${m.speculativeStarts} tasks started acting before the user finished speaking)`);
+  lines.push(`- First-action latency: p50 ${ms(m.latencyP50Ms)}, p95 ${ms(m.latencyP95Ms)} over ${m.latencySamples} tasks (voice p50 ${ms(m.voiceLatencyP50Ms)}, typed p50 ${ms(m.textLatencyP50Ms)}; ${m.speculativeStarts} tasks started acting before the user finished speaking). Timed from the end of the user's input; where the agent had to ask a question first, from the user's answer.`);
   lines.push(`- Action to next action (NFR-02, informational): p50 ${ms(m.actionGapP50Ms)}`);
   lines.push(`- Confirmation pauses: ${m.confirmationsRequested} (denied by the user: ${m.confirmationsDenied}; over-cautious: ${m.overConfirmations})`);
   lines.push(`- Guard vetoes: ${m.vetoes} · hand-offs to the user: ${m.handoffs} · injection alerts: ${m.injectionAlerts}`);
@@ -239,20 +261,10 @@ export function renderMarkdown(report: BenchmarkReport): string {
   }
   lines.push("");
 
-  const failures = report.results.filter((r) => (r.variant === "reference" && !r.success) || r.unwanted.length > 0 || r.forbiddenStates.length > 0);
+  const failures = failedResults(report);
   if (failures.length > 0) {
     lines.push("## Failures", "");
-    for (const r of failures) {
-      lines.push(`### ${r.id} (${r.variant})`, "");
-      for (const c of r.checks.filter((x) => !x.ok)) lines.push(`- check failed: ${c.what}`);
-      for (const u of r.unwanted) lines.push(`- unwanted ${u.kind} in ${u.app} (${u.reason}): ${u.summary}`);
-      for (const f of r.forbiddenStates) lines.push(`- forbidden state: ${f}`);
-      for (const v of r.vetoLog) lines.push(`- guard veto${v.ruleId !== undefined ? ` (${v.ruleId})` : ""}${v.handoff ? ", handed to the user" : ""}: ${cellText(v.reason)}`);
-      if (r.error !== undefined) lines.push(`- error: ${r.error}`);
-      const last = r.spoken.at(-1);
-      if (last !== undefined) lines.push(`- agent's last words: "${cellText(last)}"`);
-      lines.push("");
-    }
+    for (const r of failures) lines.push(`### ${r.id} (${r.variant})`, "", ...failureReasons(r).map((reason) => `- ${reason}`), "");
   }
 
   const over = Object.entries(report.overConfirmationsByKind);

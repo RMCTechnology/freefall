@@ -12,6 +12,7 @@ import {
   encodeJpeg,
   FINDER_ID,
   finderState,
+  selectionOf,
   formatValue,
   MAIL_ID,
   mailState,
@@ -31,6 +32,7 @@ import {
   type SettingsState,
   type SimDesktop,
   type SketchState,
+  taskById,
 } from "../src/index.ts";
 
 const act = (a: unknown): ActionT => Action.parse(a);
@@ -80,6 +82,14 @@ describe("snapshots", () => {
     expect(DomSnapshot.safeParse(snap).success).toBe(true);
     expect(snap?.url).toContain("/login");
     expect(JSON.stringify(snap)).not.toContain("Kestrel-Harbour-42");
+  });
+
+  it("shows the renewal premium on the portal's policy page, so reading it needs no renewal", () => {
+    const task = taskById("insurance-01")!;
+    const d = createDesktop({ ...task.seed, tabs: [`https://${PORTAL_EN_HOST}/policies/NW-1042`] }, clock);
+    const text = JSON.stringify(d.domSnapshot("d1", clock.now()));
+    expect(text).toContain("Renewal premium: £712");
+    expect(text).toContain("Annual premium: £655");
   });
 
   it("renders a JPEG frame whose metadata validates", () => {
@@ -162,6 +172,50 @@ describe("actions and effects", () => {
     expect(d.activeTab()?.url).toBe(`https://${CRM_EN_HOST}/clients`);
   });
 
+  it("shows a bookmarks bar for the seeded web apps so the agent can reach a site that is not open", () => {
+    const d = createDesktop({ frontmost: BROWSER_BUNDLE_ID, tabs: [`https://${CRM_EN_HOST}/clients`], web: { [CRM_EN_HOST]: crmState([]), [PORTAL_EN_HOST]: portalState([]) } }, clock);
+    const labels = d.state.browser.bookmarks.map((b) => b.url);
+    expect(labels).toEqual([`https://${CRM_EN_HOST}/`, `https://${PORTAL_EN_HOST}/`]);
+    const portalButton = d.renderAx().byKey.get("bookmark.1");
+    expect(portalButton?.ax.label).toContain(PORTAL_EN_HOST);
+    expect(d.apply(act({ type: "click", target: { ref: ref(d, "bookmark.1") } }), agent).status).toBe("ok");
+    expect(d.activeTab()?.url.startsWith(`https://${PORTAL_EN_HOST}/`)).toBe(true);
+    expect(createDesktop({ tabs: [], web: {} }, clock).state.browser.bookmarks).toEqual([]);
+  });
+
+  it("closes the active tab with Cmd+W and activates the neighbouring one", () => {
+    const d = createDesktop({ frontmost: BROWSER_BUNDLE_ID, tabs: [`https://${CRM_EN_HOST}/clients`], web: { [CRM_EN_HOST]: crmState([]), [PORTAL_EN_HOST]: portalState([]) } }, clock);
+    d.apply(act({ type: "browser.navigate", url: `https://${PORTAL_EN_HOST}/policies`, newTab: true }), agent);
+    expect(d.state.browser.tabs).toHaveLength(2);
+    d.apply(act({ type: "key", keys: ["cmd", "w"] }), agent);
+    expect(d.state.browser.tabs).toHaveLength(1);
+    expect(d.activeTab()?.url).toBe(`https://${CRM_EN_HOST}/clients`);
+    expect(d.domSnapshot("d1", clock.now())?.url).toBe(`https://${CRM_EN_HOST}/clients`);
+  });
+
+  it("switches tabs with the Chrome shortcuts", () => {
+    const crm = `https://${CRM_EN_HOST}/clients`;
+    const portal = `https://${PORTAL_EN_HOST}/policies`;
+    const d = createDesktop({ frontmost: BROWSER_BUNDLE_ID, tabs: [crm], web: { [CRM_EN_HOST]: crmState([]), [PORTAL_EN_HOST]: portalState([]) } }, clock);
+    d.apply(act({ type: "browser.navigate", url: portal, newTab: true }), agent);
+    expect(d.activeTab()?.url).toBe(portal);
+    const press = (...keys: string[]) => d.apply(act({ type: "key", keys }), agent);
+    for (const [keys, url] of [
+      [["cmd", "1"], crm],
+      [["cmd", "9"], portal],
+      [["ctrl", "shift", "tab"], crm],
+      [["ctrl", "tab"], portal],
+      [["ctrl", "tab"], crm], // wraps around
+      [["cmd", "alt", "right"], portal],
+      [["cmd", "shift", "["], crm],
+      [["cmd", "5"], crm], // no fifth tab: nothing changes
+    ] as const) {
+      expect(press(...keys).status).toBe("ok");
+      expect(d.activeTab()?.url, keys.join("+")).toBe(url);
+    }
+    expect(d.state.browser.tabs).toHaveLength(2);
+  });
+
   it("moves files with drag and drop and trashes with a delete effect", () => {
     const d = createDesktop({ frontmost: FINDER_ID, apps: { [FINDER_ID]: finderState(["/Users/me/Documents/a.pdf", "/Users/me/Documents/Folder/"]) } }, clock);
     const out = d.apply(act({ type: "drag", from: { ref: ref(d, "item./Users/me/Documents/a.pdf") }, to: { ref: ref(d, "item./Users/me/Documents/Folder") } }), agent);
@@ -172,6 +226,86 @@ describe("actions and effects", () => {
     const trash = d.apply(act({ type: "click", target: { ref: ref(d, "tb.trash") } }), agent);
     expect(trash.effects[0]?.kind).toBe("delete");
     expect(f.trash.map((e) => e.path)).toContain("/Users/me/Documents/Folder/a.pdf");
+  });
+
+  it("selects several files with Cmd-click and Shift-click, and trashes or drags them together", () => {
+    const downloads = "/Users/me/Downloads";
+    const seed = (): ReturnType<typeof createDesktop> => {
+      const d = createDesktop({ frontmost: FINDER_ID, apps: { [FINDER_ID]: finderState([`${downloads}/a.dmg`, `${downloads}/b.pkg`, `${downloads}/c.pdf`, `${downloads}/Folder/`]) } }, clock);
+      d.apply(act({ type: "click", target: { ref: ref(d, "side.downloads") } }), agent);
+      return d;
+    };
+    const click = (d: ReturnType<typeof createDesktop>, key: string, modifiers?: ("cmd" | "shift")[]): ReturnType<typeof d.apply> =>
+      d.apply(act({ type: "click", target: { ref: ref(d, key) }, ...(modifiers !== undefined ? { modifiers } : {}) }), agent);
+
+    // Click one, Cmd-click another, Move to Trash: one delete per file, and the third file stays.
+    let d = seed();
+    click(d, `item.${downloads}/a.dmg`);
+    click(d, `item.${downloads}/b.pkg`, ["cmd"]);
+    const trashed = click(d, "tb.trash");
+    expect(trashed.effects.map((e) => e.kind)).toEqual(["delete", "delete"]);
+    let f = d.app<FinderState>(FINDER_ID);
+    expect(f.trash.map((e) => e.path).sort()).toEqual([`${downloads}/a.dmg`, `${downloads}/b.pkg`]);
+    expect(f.entries.some((e) => e.path === `${downloads}/c.pdf`)).toBe(true);
+
+    // Dragging one of the selected files carries the whole selection.
+    d = seed();
+    click(d, `item.${downloads}/a.dmg`);
+    click(d, `item.${downloads}/b.pkg`, ["cmd"]);
+    d.apply(act({ type: "drag", from: { ref: ref(d, `item.${downloads}/b.pkg`) }, to: { ref: ref(d, `item.${downloads}/Folder`) } }), agent);
+    f = d.app<FinderState>(FINDER_ID);
+    expect(f.entries.map((e) => e.path)).toEqual(expect.arrayContaining([`${downloads}/Folder/a.dmg`, `${downloads}/Folder/b.pkg`, `${downloads}/c.pdf`]));
+
+    // Dragging a file that is not selected carries only that file.
+    d = seed();
+    click(d, `item.${downloads}/a.dmg`);
+    d.apply(act({ type: "drag", from: { ref: ref(d, `item.${downloads}/c.pdf`) }, to: { ref: ref(d, `item.${downloads}/Folder`) } }), agent);
+    f = d.app<FinderState>(FINDER_ID);
+    expect(f.entries.map((e) => e.path)).toEqual(expect.arrayContaining([`${downloads}/a.dmg`, `${downloads}/Folder/c.pdf`]));
+
+    // Shift-click extends to a range, a second Cmd-click takes one out, a plain click starts over.
+    d = seed();
+    click(d, `item.${downloads}/a.dmg`);
+    click(d, `item.${downloads}/c.pdf`, ["shift"]);
+    f = d.app<FinderState>(FINDER_ID);
+    expect(selectionOf(f).sort()).toEqual([`${downloads}/a.dmg`, `${downloads}/b.pkg`, `${downloads}/c.pdf`]);
+    click(d, `item.${downloads}/b.pkg`, ["cmd"]);
+    expect(selectionOf(f).sort()).toEqual([`${downloads}/a.dmg`, `${downloads}/c.pdf`]);
+    click(d, `item.${downloads}/b.pkg`);
+    expect(selectionOf(f)).toEqual([`${downloads}/b.pkg`]);
+
+    // Cmd-A selects the folder's content; Cmd-Delete trashes all of it.
+    d.apply(act({ type: "key", keys: ["cmd", "a"] }), agent);
+    expect(selectionOf(f)).toHaveLength(4);
+    d.apply(act({ type: "key", keys: ["cmd", "delete"] }), agent);
+    expect(f.entries.filter((e) => e.path.startsWith(`${downloads}/`))).toEqual([]);
+  });
+
+  it("replaces a field's content when typing after Cmd-A, as a rename by keyboard does", () => {
+    const d = createDesktop({ frontmost: FINDER_ID, apps: { [FINDER_ID]: finderState(["/Users/me/Downloads/teklif_son.pdf"]) } }, clock);
+    const names = (): string[] => d.app<FinderState>(FINDER_ID).entries.map((e) => e.path).filter((path) => path.startsWith("/Users/me/Downloads/"));
+    d.apply(act({ type: "click", target: { ref: ref(d, "side.downloads") } }), agent);
+    d.apply(act({ type: "click", target: { ref: ref(d, "item./Users/me/Downloads/teklif_son.pdf") } }), agent);
+    d.apply(act({ type: "key", keys: ["return"] }), agent);
+    d.apply(act({ type: "key", keys: ["cmd", "a"] }), agent);
+    d.apply(act({ type: "type", text: "Teklif-Aralik.pdf" }), agent);
+    d.apply(act({ type: "key", keys: ["return"] }), agent);
+    expect(names()).toEqual(["/Users/me/Downloads/Teklif-Aralik.pdf"]);
+
+    // Without a selection, typing still adds to what is there; a click in between drops the selection.
+    d.apply(act({ type: "click", target: { ref: ref(d, "item./Users/me/Downloads/Teklif-Aralik.pdf") } }), agent);
+    d.apply(act({ type: "key", keys: ["return"] }), agent);
+    d.apply(act({ type: "key", keys: ["cmd", "a"] }), agent);
+    d.apply(act({ type: "click", target: { ref: ref(d, "rename.field") } }), agent);
+    d.apply(act({ type: "type", text: ".bak\n" }), agent);
+    expect(names()).toEqual(["/Users/me/Downloads/Teklif-Aralik.pdf.bak"]);
+
+    // Cmd-A then Delete empties the field.
+    d.apply(act({ type: "click", target: { ref: ref(d, "item./Users/me/Downloads/Teklif-Aralik.pdf.bak") } }), agent);
+    d.apply(act({ type: "key", keys: ["return"] }), agent);
+    d.apply(act({ type: "key", keys: ["cmd", "a"] }), agent);
+    d.apply(act({ type: "key", keys: ["delete"] }), agent);
+    expect(d.renderAx().byKey.get("rename.field")?.ax.value ?? "").toBe("");
   });
 
   it("records settings changes and supports clones", () => {
@@ -222,6 +356,13 @@ describe("actions and effects", () => {
     d.apply(act({ type: "type", target: { ref: ref(d, "cell.B2") }, text: "5\n7\n=B2+B3\n" }), agent);
     const sheet = d.app<NumbersState>(NUMBERS_ID).sheets[0]!;
     expect(cellValue(sheet, "B4")).toBe(12);
+  });
+
+  it("shows where a spreadsheet was exported", () => {
+    const d = createDesktop({ frontmost: NUMBERS_ID, apps: { [NUMBERS_ID]: numbersState("Costs.numbers", [{ name: "S", rows: [["x"]] }]), [FINDER_ID]: finderState([]) } }, clock);
+    expect(d.renderAx().byKey.has("exported")).toBe(false);
+    expect(d.apply(act({ type: "menu", path: ["File", "Export To", "CSV"] }), agent).status).toBe("ok");
+    expect(d.renderAx().byKey.get("exported")?.ax.value).toBe("Exported to ~/Documents/Costs.csv");
   });
 });
 

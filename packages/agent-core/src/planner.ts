@@ -20,7 +20,7 @@ export type PlannerEvent =
   | { type: "first_token" }
   /** A complete, validated step. Emitted mid-stream. */
   | { type: "step"; step: PlannerStep }
-  | { type: "end"; stopReason: "end" | "tool_use" | "max_tokens" | "cancelled"; text: string; usage: LlmUsage; metrics?: StreamMetrics }
+  | { type: "end"; stopReason: "end" | "tool_use" | "max_tokens" | "cancelled"; text: string; usage: LlmUsage; metrics?: StreamMetrics; /** The provider's own stop reason where it says more, such as "refusal". */ rawStopReason?: string }
   | { type: "error"; error: ProviderError };
 
 /** Options for {@link Planner}. */
@@ -36,7 +36,7 @@ export interface PlannerOptions {
 /** Builds planner requests and streams planner turns. */
 export class Planner {
   readonly #options: PlannerOptions;
-  readonly #systemByMode = new Map<SessionMode, string>();
+  readonly #systemByKey = new Map<string, string>();
 
   constructor(options: PlannerOptions) {
     this.#options = options;
@@ -49,15 +49,17 @@ export class Planner {
 
   /** Build the model request for a context. The system prompt and tools are a stable, cacheable prefix. */
   buildRequest(ctx: PlannerContext, signal?: AbortSignal): ChatRequest {
-    let system = this.#systemByMode.get(ctx.mode);
+    const scripts = ctx.scripts !== false;
+    const key = `${ctx.mode}:${scripts ? "scripts" : "no-scripts"}`;
+    let system = this.#systemByKey.get(key);
     if (system === undefined) {
-      system = buildSystemPrompt(ctx.mode);
-      this.#systemByMode.set(ctx.mode, system);
+      system = buildSystemPrompt(ctx.mode, { scripts });
+      this.#systemByKey.set(key, system);
     }
     const request: ChatRequest = {
       system,
       messages: buildMessages(ctx, this.#options.limits),
-      tools: toolsForMode(ctx.mode),
+      tools: toolsForMode(ctx.mode, { scripts }),
       toolChoice: "auto",
       maxTokens: this.#options.maxTokens,
       temperature: this.#options.temperature,
@@ -107,6 +109,7 @@ export class Planner {
               usage: event["usage"] as LlmUsage,
             };
             if (event["metrics"] !== undefined) end.metrics = event["metrics"] as StreamMetrics;
+            if (typeof event["rawStopReason"] === "string") end.rawStopReason = event["rawStopReason"];
             yield end;
             return;
           }

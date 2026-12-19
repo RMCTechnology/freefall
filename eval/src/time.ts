@@ -14,6 +14,9 @@ import type { Clock } from "@freefall/protocol";
 import type { TimerHost } from "@freefall/agent-core";
 
 /** A clock plus timers plus a way to wait for a condition. */
+/** The simulated desktop's "now": Wednesday 16 December 2026, 10:00 UTC (the calendar's today). */
+export const SIM_EPOCH_MS = Date.UTC(2026, 11, 16, 10, 0, 0);
+
 export interface TimeSource extends Clock, TimerHost {
   /** `virtual` time only moves when the harness waits; `real` time is the wall clock. */
   readonly kind: "virtual" | "real";
@@ -61,7 +64,7 @@ export class VirtualTime implements TimeSource {
   readonly #drainTurns: number;
 
   constructor(options: VirtualTimeOptions = {}) {
-    this.#now = options.start ?? 1_797_415_200_000;
+    this.#now = options.start ?? SIM_EPOCH_MS;
     this.#maxPerInstant = options.maxTimersPerInstant ?? 100_000;
     this.#drainTurns = Math.max(1, options.drainTurns ?? 2);
   }

@@ -27,12 +27,15 @@ public struct ClientInfo: Codable, Sendable, Hashable {
     public var appVersion: String
     public var osVersion: String
     public var display: Display?
+    /// IANA time zone of this Mac (e.g. "Europe/Istanbul"), so the agent resolves "Friday" or "tomorrow" locally.
+    public var timeZone: String?
 
-    public init(platform: Platform = .macos, appVersion: String, osVersion: String, display: Display? = nil) {
+    public init(platform: Platform = .macos, appVersion: String, osVersion: String, display: Display? = nil, timeZone: String? = nil) {
         self.platform = platform
         self.appVersion = appVersion
         self.osVersion = osVersion
         self.display = display
+        self.timeZone = timeZone
     }
 }
 

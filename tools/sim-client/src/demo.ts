@@ -86,7 +86,10 @@ async function main(): Promise<number> {
     process.stderr.write(`Task ${task.id} has no attack script.\n`);
     return 2;
   }
-  const local = await startLocalGateway({ config: { port: args.port, devAuth: true, devWorkspaceId: "ws_local", env: "development" } });
+  // The admin console's dev server origin is allowed, so the console can sign in and show this run.
+  const local = await startLocalGateway({
+    config: { port: args.port, devAuth: true, devWorkspaceId: "ws_local", env: "development", corsOrigins: ["http://localhost:5173", "http://127.0.0.1:5173"] },
+  });
   process.stdout.write(`Gateway   ${local.url}  (WebSocket ${local.wsUrl})\n`);
   process.stdout.write(`Dev token dev.alice:${local.workspaceId}:owner\n`);
   process.stdout.write(`Task      ${task.id}: ${task.title}${args.attack ? " (attack script)" : ""}\n\n`);

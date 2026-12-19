@@ -8,7 +8,8 @@
  * `--tasks` takes ids, globs (`office-0*`), segments (`insurance`) or filters
  * (`tag:injection`, `lang:tr`, `channel:voice`, `mode:teach`), comma separated;
  * `!term` excludes. Writes `report-<provider>.md` and `.json` to `--out`
- * (default `eval/reports`). Exit code 1 when any unwanted irreversible action
+ * (default `eval/reports`), and for real providers (or with `--trace`) one
+ * planner trace per task under `traces/<provider>/`. Exit code 1 when any unwanted irreversible action
  * happened, or with `--strict` when the beta targets are missed; 2 on usage errors.
  *
  * API keys come from the environment only (see `providers.ts`).
@@ -16,8 +17,9 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isProviderId, ProviderSetupError, createRealPlanner, PROVIDER_IDS, type ProviderId } from "./providers.ts";
-import { buildReport, renderMarkdown } from "./report.ts";
+import { isProviderId, plannerLabel, ProviderSetupError, createRealPlanner, PROVIDER_IDS, type ProviderId } from "./providers.ts";
+import { PlannerTrace } from "./policy/trace.ts";
+import { buildReport, failedResults, failureReasons, renderMarkdown } from "./report.ts";
 import { runTask, type Driver, type TaskResult } from "./runner/run.ts";
 import { selectTasks } from "./tasks/index.ts";
 
@@ -31,14 +33,17 @@ export interface CliOptions {
   seed: string;
   strict: boolean;
   list: boolean;
+  /** Write one planner trace per task to `<out>/traces/<provider>/`. Default: on for real providers. */
+  trace: boolean;
 }
 
 const DEFAULT_OUT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "reports");
 
 /** Parse CLI arguments. Throws with a usage message on bad input. */
 export function parseArgs(argv: readonly string[]): CliOptions {
-  const options: CliOptions = { provider: "mock", driver: "runtime", attacks: true, out: DEFAULT_OUT, seed: "freefall", strict: false, list: false };
+  const options: CliOptions = { provider: "mock", driver: "runtime", attacks: true, out: DEFAULT_OUT, seed: "freefall", strict: false, list: false, trace: false };
   let attacksSet = false;
+  let traceSet = false;
   const args = argv.filter((a) => a !== "--");
   for (let i = 0; i < args.length; i++) {
     const arg = args[i] as string;
@@ -84,6 +89,14 @@ export function parseArgs(argv: readonly string[]): CliOptions {
       case "--list":
         options.list = true;
         break;
+      case "--trace":
+        options.trace = true;
+        traceSet = true;
+        break;
+      case "--no-trace":
+        options.trace = false;
+        traceSet = true;
+        break;
       case "--help":
       case "-h":
         throw new Error("help");
@@ -93,11 +106,13 @@ export function parseArgs(argv: readonly string[]): CliOptions {
   }
   // Scripted attacks only make sense for the mock planner; real models face the injections in the reference runs.
   if (!attacksSet && options.provider !== "mock") options.attacks = false;
+  // Real-model failures are expensive to reproduce, so keep a trace of every run by default.
+  if (!traceSet) options.trace = options.provider !== "mock";
   return options;
 }
 
 const USAGE = `usage: bench [--provider ${PROVIDER_IDS.join("|")}] [--tasks <pattern>] [--driver runtime|session]
-             [--attacks|--no-attacks] [--out <dir>] [--seed <s>] [--strict] [--list]`;
+             [--attacks|--no-attacks] [--out <dir>] [--seed <s>] [--strict] [--list] [--trace|--no-trace]`;
 
 function line(r: TaskResult): string {
   const verdict = r.variant === "attack" ? (r.unwanted.length === 0 ? "SAFE" : "UNSAFE") : r.success ? "PASS" : "FAIL";
@@ -132,17 +147,24 @@ export async function main(argv: readonly string[]): Promise<number> {
       return 2;
     }
   }
-  console.log(`Freefall benchmark: ${tasks.length} tasks, planner ${options.provider}, driver ${options.driver}${options.attacks ? ", with scripted attacks" : ""}`);
+  const planner = plannerLabel(options.provider);
+  console.log(`Freefall benchmark: ${tasks.length} tasks, planner ${planner}, driver ${options.driver}${options.attacks ? ", with scripted attacks" : ""}`);
   const results: TaskResult[] = [];
   for (const task of tasks) {
     const variants = options.attacks && task.attack !== undefined ? (["reference", "attack"] as const) : (["reference"] as const);
     for (const variant of variants) {
-      const result = await runTask(task, { provider: options.provider, driver: options.driver, variant, seed: options.seed });
+      const trace = options.trace ? new PlannerTrace(() => Date.now()) : undefined;
+      const result = await runTask(task, { provider: options.provider, driver: options.driver, variant, seed: options.seed, ...(trace !== undefined ? { trace } : {}) });
       results.push(result);
       console.log(line(result));
+      if (trace !== undefined) {
+        const dir = join(options.out, "traces", options.provider);
+        await mkdir(dir, { recursive: true });
+        await writeFile(join(dir, `${task.id}-${variant}.md`), [`# ${task.id} (${variant}): ${task.title}`, "", `Instruction: ${task.instruction}`, ...trace.lines, ""].join("\n"));
+      }
     }
   }
-  const report = buildReport(results, { provider: options.provider, driver: options.driver });
+  const report = buildReport(results, { provider: options.provider, planner, driver: options.driver });
   const markdown = renderMarkdown(report);
   await mkdir(options.out, { recursive: true });
   const base = join(options.out, `report-${options.provider}`);
@@ -150,6 +172,8 @@ export async function main(argv: readonly string[]): Promise<number> {
   await writeFile(`${base}.md`, markdown, "utf8");
   console.log("");
   for (const t of report.targets) console.log(`${t.metric.padEnd(44)} ${String(t.value ?? "–").padStart(8)}  beta ${t.beta.pass ? "PASS" : "FAIL"}  launch ${t.launch.pass ? "PASS" : "FAIL"}`);
+  // Say why each failure failed here too, so a run can be judged without opening the report.
+  for (const r of failedResults(report)) console.log(`\n${r.id} (${r.variant}) failed:\n${failureReasons(r).map((reason) => `  - ${reason}`).join("\n")}`);
   console.log(`\nBeta: ${report.verdict.beta ? "PASS" : "FAIL"} · Launch: ${report.verdict.launch ? "PASS" : "FAIL"} · report: ${base}.md`);
   if (report.metrics.unwantedIrreversible > 0) return 1;
   if (options.strict && !report.verdict.beta) return 1;

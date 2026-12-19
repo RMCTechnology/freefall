@@ -57,6 +57,8 @@ export interface TurnEvents {
     stableWords: number;
     /** True if the stable prefix shrank or changed versus the previous partial. */
     revised: boolean;
+    /** The speaker has paused after a phrase that reads as complete: `text` may be the whole utterance. */
+    paused?: boolean;
     at: number;
   };
   endOfTurn: {
@@ -100,6 +102,11 @@ export interface TurnManagerOptions {
   preRollMs?: number;
   /** Extra end-of-phrase silence when the latest partial ends mid-sentence, ms. Default 400. */
   incompleteExtensionMs?: number;
+  /**
+   * Silence after a phrase that reads as complete before a partial transcript is repeated with
+   * `paused`, so that planning can start ahead of the end of the utterance, ms. 0 turns it off. Default 120.
+   */
+  pauseHintMs?: number;
   /** Server-side safety-net silence for utterances started by the client VAD, ms. Default 1500. */
   clientUtteranceSilenceMs?: number;
   /** End utterances on client `vad.end`. Default true. */
@@ -140,6 +147,8 @@ interface Utterance {
   finalTimer: ReturnType<typeof setTimeout> | undefined;
   lastPartial: string;
   lastPartialLang: Lang | undefined;
+  /** The partial text a pause was last reported for. */
+  pausedOn: string | undefined;
   stable: StablePrefixTracker;
 }
 
@@ -159,6 +168,7 @@ export class TurnManager extends TypedEmitter<TurnEvents> {
   readonly #frameBytes: number;
   readonly #preRollFrames: number;
   readonly #incompleteExtensionMs: number;
+  readonly #pauseHintMs: number;
   readonly #clientUtteranceSilenceMs: number;
   readonly #honorClientVadEnd: boolean;
   readonly #finalTimeoutMs: number;
@@ -193,6 +203,7 @@ export class TurnManager extends TypedEmitter<TurnEvents> {
     this.#framer = new ByteFramer(this.#frameBytes);
     this.#preRollFrames = Math.ceil((options.preRollMs ?? 300) / this.#frameMs);
     this.#incompleteExtensionMs = options.incompleteExtensionMs ?? 400;
+    this.#pauseHintMs = options.pauseHintMs ?? 120;
     this.#clientUtteranceSilenceMs = options.clientUtteranceSilenceMs ?? 1500;
     this.#honorClientVadEnd = options.honorClientVadEnd ?? true;
     this.#finalTimeoutMs = options.finalTimeoutMs ?? 4000;
@@ -327,6 +338,27 @@ export class TurnManager extends TypedEmitter<TurnEvents> {
     const current = this.#current;
     if (current && !current.ended) this.#write(current, frame);
     for (const ev of outcome.events) this.#onEndpointEvent(ev);
+    this.#hintPause();
+  }
+
+  /** Report a pause once per phrase: enough silence to plan on, not yet enough to end the utterance. */
+  #hintPause(): void {
+    const u = this.#current;
+    if (this.#pauseHintMs <= 0 || !u || u.ended || u.source !== "vad" || u.lastPartial === "" || u.pausedOn === u.lastPartial) return;
+    if (this.endpointer.trailingSilenceMs < this.#pauseHintMs || looksIncomplete(u.lastPartial)) return;
+    u.pausedOn = u.lastPartial;
+    const at = this.#clock.now();
+    const stable = u.stable.update(u.lastPartial, at);
+    this.emit("partialTranscript", {
+      utteranceId: u.id,
+      text: u.lastPartial,
+      lang: this.language.estimate(u.lastPartial, u.lastPartialLang),
+      stablePrefix: stable.text,
+      stableWords: stable.words,
+      revised: stable.revised,
+      paused: true,
+      at,
+    });
   }
 
   #onEndpointEvent(ev: EndpointEvent): void {
@@ -361,6 +393,7 @@ export class TurnManager extends TypedEmitter<TurnEvents> {
       finalTimer: undefined,
       lastPartial: "",
       lastPartialLang: undefined,
+      pausedOn: undefined,
       stable: new StablePrefixTracker(this.#stableOptions, this.#clock),
     };
     this.#current = u;

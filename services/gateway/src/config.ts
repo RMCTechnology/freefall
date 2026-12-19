@@ -59,6 +59,13 @@ export const GatewayConfigSchema = z
       .transform((v) => (Array.isArray(v) ? v : v.split(",")).map((o) => o.trim()).filter((o) => o.length > 0))
       .default([]),
 
+    /**
+     * `output_config.effort` for every Anthropic model that takes one (planner, guard, vision).
+     * On the 50-task benchmark with Claude Sonnet 5.5, `medium` had the same task success as the
+     * API's default `high` (49/50) and about a fifth less voice-to-first-action latency (p50 1,034 to 839 ms).
+     */
+    anthropicEffort: z.enum(["low", "medium", "high", "xhigh", "max"]).default("medium"),
+
     resumeWindowMs: int(1_000, 600_000).default(RESUME_WINDOW_MS),
     idleTimeoutMs: int(10_000, 24 * 3_600_000).default(IDLE_TIMEOUT_MS),
     pingIntervalMs: int(1_000, 120_000).default(10_000),
@@ -129,6 +136,7 @@ export const CONFIG_ENV: Readonly<Record<keyof GatewayConfig, string>> = {
   operatorToken: "FREEFALL_OPERATOR_TOKEN",
   metricsToken: "FREEFALL_METRICS_TOKEN",
   corsOrigins: "FREEFALL_CORS_ORIGINS",
+  anthropicEffort: "FREEFALL_ANTHROPIC_EFFORT",
   resumeWindowMs: "FREEFALL_RESUME_WINDOW_MS",
   idleTimeoutMs: "FREEFALL_IDLE_TIMEOUT_MS",
   pingIntervalMs: "FREEFALL_PING_INTERVAL_MS",

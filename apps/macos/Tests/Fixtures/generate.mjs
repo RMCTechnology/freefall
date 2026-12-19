@@ -71,7 +71,7 @@ const clientMessages = [
       workspaceId: "ws_demo",
       locale: "tr",
       mode: "teach",
-      client: { platform: "macos", appVersion: "0.2.0", osVersion: "15.1" },
+      client: { platform: "macos", appVersion: "0.2.0", osVersion: "15.1", timeZone: "Europe/Istanbul" },
       capabilities: {
         accessibility: false,
         screenRecording: false,

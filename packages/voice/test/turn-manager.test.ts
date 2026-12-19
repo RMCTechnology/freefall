@@ -69,6 +69,41 @@ describe("TurnManager", () => {
     expect(of("finalTranscript")).toHaveLength(1);
   });
 
+  it("reports a pause once, ahead of the end of the turn, when the phrase reads as complete", async () => {
+    const { push, of, events } = setup([{ partials: ["open the", "open the downloads folder"], final: "open the downloads folder" }]);
+    push(silence(300));
+    push(speechLike(1200));
+    await flush();
+    push(silence(500));
+    await flush();
+    const paused = of("partialTranscript").filter((p) => p.paused === true);
+    expect(paused).toHaveLength(1);
+    expect(paused[0]!.text).toBe("open the downloads folder");
+    const end = of("endOfTurn")[0]!;
+    expect(paused[0]!.at - end.at).toBeGreaterThanOrEqual(120);
+    expect(paused[0]!.at).toBeLessThan(end.detectedAt - 100);
+    const names = events.map((r) => (r.name === "partialTranscript" && r.e.paused === true ? "pause" : r.name));
+    expect(names.indexOf("pause")).toBeLessThan(names.indexOf("endOfTurn"));
+  });
+
+  it("reports no pause mid-sentence or when turned off", async () => {
+    const mid = setup([{ partials: ["reply to Ayşe and"], final: "reply to Ayşe and say hello" }]);
+    mid.push(silence(300));
+    mid.push(speechLike(1200));
+    await flush();
+    mid.push(silence(900));
+    await flush();
+    expect(mid.of("partialTranscript").some((p) => p.paused === true)).toBe(false);
+
+    const off = setup([{ partials: ["open the downloads folder"], final: "open the downloads folder" }], { pauseHintMs: 0 });
+    off.push(silence(300));
+    off.push(speechLike(1200));
+    await flush();
+    off.push(silence(500));
+    await flush();
+    expect(off.of("partialTranscript").some((p) => p.paused === true)).toBe(false);
+  });
+
   it("emits bargeIn within budget while the agent is speaking (echo gate active)", async () => {
     const { clock, tm, push, of } = setup([{ final: "wait, add Mehmet in cc" }]);
     push(silence(300));

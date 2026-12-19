@@ -270,6 +270,11 @@ export type VoiceEvent =
        * planner may start acting on it before the user finishes (FR-12).
        */
       stablePrefix?: string;
+      /**
+       * The speaker has paused, short of the silence that ends the utterance: `text` is everything
+       * said so far. The planner may plan on all of it and keep the result if the final transcript agrees.
+       */
+      paused?: boolean;
     }
   | { type: "transcript.final"; utteranceId: string; text: string; lang: Lang; confidence?: number; endOfSpeechAt: number }
   | { type: "error"; error: ProviderError };

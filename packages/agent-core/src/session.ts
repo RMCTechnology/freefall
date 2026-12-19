@@ -212,6 +212,8 @@ export function createAgentSession(ctx: SessionContext, out: OutboundChannel, de
     hooks,
     ...(options.appRules !== undefined ? { appRules: options.appRules } : {}),
     ...(options.config !== undefined ? { config: options.config } : {}),
+    // The user's zone from the client, not the server's; the server's zone when the client sent none.
+    ...(ctx.client.timeZone !== undefined ? { localTime: () => ({ at: clock.now(), timeZone: ctx.client.timeZone as string }) } : {}),
   });
 
   const stats = (): { activeMinutes: number; actionCount: number } => {
@@ -316,6 +318,7 @@ export function createAgentSession(ctx: SessionContext, out: OutboundChannel, de
               utteranceId: event.utteranceId,
               text: event.text,
               ...(event.stablePrefix !== undefined ? { stablePrefix: event.stablePrefix } : {}),
+              ...(event.paused === true ? { paused: true } : {}),
               ...(event.lang !== undefined ? { lang: event.lang } : {}),
             });
             break;

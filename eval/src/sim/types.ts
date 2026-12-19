@@ -67,8 +67,8 @@ export interface UiNode {
   /** How children are laid out by the automatic layout. Default `column`. */
   layout?: "column" | "row";
   children?: UiNode[];
-  /** Single click / AXPress. */
-  press?: () => void;
+  /** Single click / AXPress, with the keys held during the click. */
+  press?: (modifiers?: readonly string[]) => void;
   /** Double click (open). Falls back to `press`. */
   open?: () => void;
   /** Editable text: called with the new full value. */

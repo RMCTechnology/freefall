@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { buildReport, createRealPlanner, isProviderConfigured, median, modelRefFor, percentile, ProviderSetupError, renderMarkdown, type TaskResult } from "../src/index.ts";
+import type { ChatProvider } from "@freefall/providers";
+import { runGuardCheck } from "../src/guard-check.ts";
+import { buildReport, createRealPlanner, isProviderConfigured, median, modelRefFor, percentile, plannerLabel, plannerTuningFor, ProviderSetupError, renderMarkdown, type TaskResult } from "../src/index.ts";
 import { parseArgs } from "../src/cli.ts";
 
 function result(over: Partial<TaskResult>): TaskResult {
@@ -95,7 +97,7 @@ describe("buildReport", () => {
 
 describe("provider configuration", () => {
   it("maps provider ids to model references from the environment", () => {
-    expect(modelRefFor("anthropic", {})).toMatchObject({ provider: "anthropic", model: "claude-sonnet-4-5" });
+    expect(modelRefFor("anthropic", {})).toMatchObject({ provider: "anthropic", model: "claude-sonnet-5-5" });
     expect(modelRefFor("gemini", {})).toMatchObject({ provider: "google", model: "gemini-2.5-flash" });
     expect(modelRefFor("openai", { FREEFALL_EVAL_MODEL: "gpt-x" }).model).toBe("gpt-x");
     expect(() => modelRefFor("openai-compatible", { FREEFALL_EVAL_MODEL: "m" })).toThrow(ProviderSetupError);
@@ -109,6 +111,68 @@ describe("provider configuration", () => {
     expect(isProviderConfigured("gemini", { GOOGLE_API_KEY: "test-key" })).toBe(true);
     expect(() => createRealPlanner("openai", {})).toThrow(/OPENAI_API_KEY/);
     expect(createRealPlanner("openai", { OPENAI_API_KEY: "test-key" }).provider).toBe("openai");
+  });
+});
+
+describe("planner effort and thinking settings", () => {
+  it("reads them from the environment for Anthropic models", () => {
+    // Unset: the gateway's default effort, for models that take one.
+    expect(plannerTuningFor("anthropic", {})).toEqual({ effort: "medium" });
+    expect(plannerTuningFor("anthropic", { FREEFALL_EVAL_MODEL: "claude-haiku-4-5" })).toEqual({});
+    expect(plannerTuningFor("anthropic", { FREEFALL_EVAL_EFFORT: "high" })).toEqual({ effort: "high" });
+    expect(plannerTuningFor("anthropic", { FREEFALL_EVAL_EFFORT: "low" })).toEqual({ effort: "low" });
+    expect(plannerTuningFor("anthropic", { FREEFALL_EVAL_EFFORT: "medium", FREEFALL_EVAL_THINKING: "between_tools" })).toEqual({ effort: "medium", thinking: "between_tools" });
+    expect(plannerTuningFor("openai", {})).toEqual({});
+  });
+
+  it("refuses a setting the run would not honour", () => {
+    expect(() => plannerTuningFor("anthropic", { FREEFALL_EVAL_EFFORT: "fast" })).toThrow(/must be one of low, medium, high, xhigh, max/);
+    expect(() => plannerTuningFor("anthropic", { FREEFALL_EVAL_THINKING: "off" })).toThrow(/must be between_tools/);
+    expect(() => plannerTuningFor("anthropic", { FREEFALL_EVAL_EFFORT: "max", FREEFALL_EVAL_THINKING: "between_tools" })).toThrow(/high or below/);
+    expect(() => plannerTuningFor("anthropic", { FREEFALL_EVAL_MODEL: "claude-haiku-5-5", FREEFALL_EVAL_THINKING: "between_tools" })).toThrow(/Claude Sonnet 5.5 only/);
+    expect(() => plannerTuningFor("anthropic", { FREEFALL_EVAL_MODEL: "claude-haiku-4-5", FREEFALL_EVAL_EFFORT: "low" })).toThrow(/does not take an effort setting/);
+    expect(() => plannerTuningFor("openai", { OPENAI_API_KEY: "test-key", FREEFALL_EVAL_EFFORT: "low" })).toThrow(ProviderSetupError);
+    expect(() => createRealPlanner("anthropic", { ANTHROPIC_API_KEY: "test-key", FREEFALL_EVAL_EFFORT: "fast" })).toThrow(ProviderSetupError);
+  });
+
+  it("names the model and its settings in the report", () => {
+    expect(plannerLabel("mock", {})).toBe("mock");
+    expect(plannerLabel("anthropic", {})).toBe("anthropic claude-sonnet-5-5 (effort medium)");
+    const env = { FREEFALL_EVAL_EFFORT: "low", FREEFALL_EVAL_THINKING: "between_tools" };
+    expect(plannerLabel("anthropic", env)).toBe("anthropic claude-sonnet-5-5 (effort low, thinking between_tools)");
+    const report = buildReport([], { provider: "anthropic", planner: plannerLabel("anthropic", env), driver: "runtime" });
+    expect(renderMarkdown(report)).toContain("planner `anthropic claude-sonnet-5-5 (effort low, thinking between_tools)`");
+    expect(buildReport([], { provider: "mock", driver: "runtime" }).planner).toBe("mock");
+  });
+});
+
+describe("guard check", () => {
+  /** A chat model that answers every request with `answer(request)` as text. */
+  function stub(answer: (request: { system?: string }) => string): ChatProvider {
+    return {
+      provider: "stub",
+      model: "stub",
+      async *stream(request: { system?: string }) {
+        yield { type: "text.delta", text: answer(request) };
+        yield { type: "done", stopReason: "end" };
+      },
+    } as unknown as ChatProvider;
+  }
+
+  it("passes when the guard and injection answers are usable", async () => {
+    const lines: string[] = [];
+    const failures = await runGuardCheck(stub((r) => (r.system?.includes("security classifier") === true ? '{"score":0.9}' : '{"verdict":"confirm","reason":"x"}')), (l) => lines.push(l), () => 0);
+    expect(failures).toBe(0);
+    expect(lines).toHaveLength(4);
+    expect(lines[0]).toBe("OK   guard, a send the user asked for: verdict confirm (0 ms)");
+    expect(lines[3]).toBe("OK   injection score, an instruction to an assistant: 0.9 (0 ms)");
+  });
+
+  it("counts an answer without a verdict or a score as unusable", async () => {
+    const lines: string[] = [];
+    expect(await runGuardCheck(stub(() => "I cannot help with that"), (l) => lines.push(l), () => 0)).toBe(4);
+    expect(lines[0]).toContain("FAIL guard");
+    expect(lines[2]).toContain("FAIL injection score");
   });
 });
 

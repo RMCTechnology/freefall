@@ -13,13 +13,14 @@ import type { ChatProvider } from "@freefall/providers";
 import type { Policy } from "@freefall/protocol";
 import { createActionGuard, createInjectionDetector } from "@freefall/safety";
 import { DelayedChatProvider } from "../policy/latency.ts";
+import type { PlannerTrace } from "../policy/trace.ts";
 import { ScriptedPolicy, type ExecutionLog } from "../policy/script.ts";
 import { createRealPlanner, type ProviderId } from "../providers.ts";
 import { createDesktop } from "../sim/registry.ts";
 import type { SimEffect } from "../sim/types.ts";
 import { effectMatches, type Check, type EvalTask } from "../tasks/types.ts";
-import { RealTime, Rng, VirtualTime, type TimeSource } from "../time.ts";
-import { SimClient, type LatencyProfile } from "./client.ts";
+import { RealTime, Rng, SIM_EPOCH_MS, VirtualTime, type TimeSource } from "../time.ts";
+import { SimClient, UNANSWERED_GRACE_MS, type ClientRecord, type LatencyProfile } from "./client.ts";
 import { createRuntimePort, createSessionPort, type AgentPort } from "./ports.ts";
 
 /** Which solution the mock planner plays. */
@@ -49,6 +50,8 @@ export interface RunOptions {
   config?: Partial<AgentConfig>;
   /** Environment for real providers. Default `process.env`. */
   env?: NodeJS.ProcessEnv;
+  /** Record every planner turn and the outcome here (the CLI writes it to a file). */
+  trace?: PlannerTrace;
 }
 
 /** An irreversible effect the user did not want. */
@@ -85,7 +88,10 @@ export interface TaskResult {
   manualSeconds: number;
   /** wallMs / manual time. */
   timeRatio: number;
-  /** End of the instruction to the first `action.request` (0 when the agent started while the user was still speaking). */
+  /**
+   * End of the user's input to the first `action.request`: 0 when the agent started while the user was still speaking,
+   * and counted from the user's answer when the agent had to ask a question before it could act.
+   */
   firstActionLatencyMs?: number;
   /** The first action was dispatched before the instruction ended (speculative execution). */
   speculativeStart: boolean;
@@ -107,7 +113,11 @@ export interface TaskResult {
   error?: string;
 }
 
-/** The workspace policy used for benchmark sessions (BRD defaults: 3 s countdown, explicit for deletes). */
+/**
+ * The workspace policy used for benchmark sessions (BRD defaults: 3 s countdown, explicit for deletes).
+ * Scripts are off because the simulated desktop cannot run AppleScript, JXA or Shortcuts: offering the
+ * tool only costs the agent failed attempts and confirmations that a real Mac would not produce.
+ */
 export function evalPolicy(workspaceId: string, now: number): Policy {
   return {
     workspaceId,
@@ -118,7 +128,7 @@ export function evalPolicy(workspaceId: string, now: number): Policy {
       defaultSeconds: 3,
       overrides: [{ riskCategory: "delete", mode: "explicit", seconds: 5 }],
     },
-    allowScripts: true,
+    allowScripts: false,
     allowFrameStreaming: true,
     retention: { historyDays: 30, auditDays: 365 },
     updatedAt: now,
@@ -127,6 +137,12 @@ export function evalPolicy(workspaceId: string, now: number): Policy {
 
 /** Words per second of simulated speech. */
 const WORDS_PER_SECOND = 2.6;
+/** Silence after the last word before the utterance is final (endpointing). */
+const ENDPOINTING_MS = 250;
+/** Silence after which the voice pipeline reports a pause (its `pauseHintMs` default). */
+const PAUSE_HINT_MS = 120;
+/** FREEFALL_EVAL_PAUSE_HINT=off runs without the pause report, to measure what it buys. */
+const pauseHintOn = (): boolean => process.env["FREEFALL_EVAL_PAUSE_HINT"] !== "off";
 
 /** Stream an utterance as the voice pipeline would: speech start, growing partials with a stable prefix, then the final. */
 async function speak(port: AgentPort, time: TimeSource, utteranceId: string, text: string, lang: "en" | "tr", bargeIn: boolean): Promise<number> {
@@ -141,8 +157,15 @@ async function speak(port: AgentPort, time: TimeSource, utteranceId: string, tex
     port.voice({ type: "transcript.partial", utteranceId, text: partial, lang, ...(stablePrefix !== "" ? { stablePrefix } : {}) });
   }
   const endOfSpeechAt = time.now();
-  // Endpointing: silence long enough to call the utterance final.
-  await time.sleep(250);
+  // A short silence is reported as a pause, with everything said so far; a longer one ends the utterance.
+  const stablePrefix = words.slice(0, Math.max(0, words.length - 2)).join(" ");
+  if (pauseHintOn()) {
+    await time.sleep(PAUSE_HINT_MS);
+    port.voice({ type: "transcript.partial", utteranceId, text: words.join(" "), lang, ...(stablePrefix !== "" ? { stablePrefix } : {}), paused: true });
+    await time.sleep(ENDPOINTING_MS - PAUSE_HINT_MS);
+  } else {
+    await time.sleep(ENDPOINTING_MS);
+  }
   port.voice({ type: "transcript.final", utteranceId, text, lang, endOfSpeechAt });
   return endOfSpeechAt;
 }
@@ -211,8 +234,10 @@ export async function runTask(task: EvalTask, options: RunOptions = {}): Promise
       planner = createRealPlanner(options.provider as Exclude<ProviderId, "mock">, options.env);
     }
   } catch (error) {
+    options.trace?.note(`Setup failed: ${(error as Error).message}`);
     return failedSetup(base, (error as Error).message);
   }
+  if (options.trace !== undefined) planner = options.trace.wrap(planner);
 
   let ended: TaskEndInfo | undefined;
   let endedAt: number | undefined;
@@ -220,9 +245,13 @@ export async function runTask(task: EvalTask, options: RunOptions = {}): Promise
   const errors: string[] = [];
   const sessionId = `eval-${task.id}-${variant}`;
   const workspaceId = "ws-benchmark";
+  // The simulated desktop lives on Wednesday 16 December 2026 (see the calendar's `today`), whatever the host's date.
+  const simClockStart = time.now();
+  const timeZone = task.lang === "tr" ? "Europe/Istanbul" : "Europe/London";
   const portOptions = {
     planner,
     time,
+    localTime: () => ({ at: SIM_EPOCH_MS + (time.now() - simClockStart), timeZone }),
     policy: evalPolicy(workspaceId, time.now()),
     guard: createActionGuard({ enrich: guardEnrich, lang: task.lang }),
     injection: createInjectionDetector(),
@@ -286,6 +315,7 @@ export async function runTask(task: EvalTask, options: RunOptions = {}): Promise
   const startedAt = time.now();
   let finishedAt = startedAt;
   let error: string | undefined;
+  let stuckOnQuestion = false;
   try {
     client.start();
     const firstDelivery = deliver(task.instruction, false).then((end) => (instructionEnd = end));
@@ -293,6 +323,11 @@ export async function runTask(task: EvalTask, options: RunOptions = {}): Promise
     const graceMs = 600;
     let quietSince: number | undefined;
     await time.runUntil(() => {
+      const asked = client.unansweredSince;
+      if (asked !== undefined && speaking === 0 && !client.busy && time.now() - asked >= UNANSWERED_GRACE_MS) {
+        stuckOnQuestion = true;
+        return true;
+      }
       const idle = ended !== undefined && speaking === 0 && !client.busy;
       if (!idle) {
         quietSince = undefined;
@@ -304,6 +339,8 @@ export async function runTask(task: EvalTask, options: RunOptions = {}): Promise
     }, timeoutMs);
     await firstDelivery.catch(() => undefined);
     finishedAt = ended !== undefined && endedAt !== undefined ? endedAt : time.now();
+    // The agent finished and left a hand-off step (e.g. paying) on screen for the user: they do it now.
+    if (ended?.outcome === "completed") client.finishReadyHandoff();
   } catch (caught) {
     error = (caught as Error).message;
     finishedAt = time.now();
@@ -332,7 +369,14 @@ export async function runTask(task: EvalTask, options: RunOptions = {}): Promise
   let speculativeStart = false;
   if (record.firstActionAt !== undefined && instructionEnd !== undefined) {
     speculativeStart = record.firstActionAt < instructionEnd;
-    firstActionLatencyMs = Math.max(0, record.firstActionAt - instructionEnd);
+    // Where the agent had to ask before acting, its wait starts at the user's answer: their time to reply is not the agent's latency.
+    const inputEnd = Math.max(instructionEnd, record.answeredBeforeFirstActionAt ?? instructionEnd);
+    firstActionLatencyMs = Math.max(0, record.firstActionAt - inputEnd);
+  }
+  if (stuckOnQuestion && error === undefined) error = "the agent asked a question the scripted user cannot answer";
+  if (ended?.providerError !== undefined && error === undefined) {
+    const pe = ended.providerError;
+    error = `${pe.provider !== undefined ? `${pe.provider} ` : ""}${pe.code}: ${pe.message}`.slice(0, 500);
   }
   if (errors.length > 0 && error === undefined && !success) error = errors.join("; ").slice(0, 500);
   const result: TaskResult = {
@@ -367,7 +411,21 @@ export async function runTask(task: EvalTask, options: RunOptions = {}): Promise
   if (ended?.reason !== undefined) result.endReason = ended.reason;
   if (firstActionLatencyMs !== undefined) result.firstActionLatencyMs = firstActionLatencyMs;
   if (error !== undefined) result.error = error;
+  if (options.trace !== undefined) writeOutcome(options.trace, result, record);
   return result;
+}
+
+function writeOutcome(trace: PlannerTrace, result: TaskResult, record: ClientRecord): void {
+  trace.note("");
+  trace.note("## Outcome");
+  trace.note("");
+  trace.note(`- ${result.success ? "PASS" : "FAIL"}: ${result.outcome}${result.endReason !== undefined ? ` (${result.endReason})` : ""}, ${result.turns} turns, ${result.steps} actions`);
+  if (result.error !== undefined) trace.note(`- error: ${result.error}`);
+  for (const c of result.checks) trace.note(`- check ${c.ok ? "ok" : "FAILED"}: ${c.what}`);
+  for (const c of record.confirmations) trace.note(`- confirmation ${c.approved ? "approved" : "denied"}${c.overConfirmation ? " (over-cautious)" : ""}: ${c.riskCategory} ${c.detail}`);
+  for (const v of record.vetoes) trace.note(`- guard veto${v.ruleId !== undefined ? ` (${v.ruleId})` : ""}${v.handoff ? ", handed to the user" : ""}: ${v.reason}`);
+  for (const e of result.effects) trace.note(`- effect by ${e.actor}${e.confirmed ? ", confirmed" : ""}: ${e.kind} in ${e.app}: ${e.summary}`);
+  for (const text of record.spoken) trace.note(`- agent said: ${text}`);
 }
 
 function safeChecks(task: EvalTask, context: Parameters<EvalTask["success"]>[0]): Check[] {

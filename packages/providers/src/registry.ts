@@ -7,7 +7,7 @@
  * they are never logged or stored elsewhere.
  */
 import { permittedKeyEnvNames, type LlmProvider, type ModelRef, type ProviderRegistry, type SttProvider, type TtsProvider } from "@freefall/protocol";
-import { AnthropicProvider } from "./adapters/anthropic.ts";
+import { AnthropicProvider, type AnthropicOptions } from "./adapters/anthropic.ts";
 import { GeminiProvider } from "./adapters/gemini.ts";
 import { MISTRAL_DEFAULT_BASE_URL, OpenAICompatibleProvider } from "./adapters/openai-compatible.ts";
 import { OpenAIProvider } from "./adapters/openai.ts";
@@ -55,6 +55,8 @@ export interface ModelRegistryOptions {
   fetch?: FetchLike;
   /** Default timeouts for every adapter. */
   timeouts?: Partial<StreamTimeouts>;
+  /** Effort and thinking settings for every Anthropic chat model built by this registry. */
+  anthropic?: Pick<AnthropicOptions, "effort" | "thinking">;
   /** Factory for the `mock` chat provider; default builds an unscripted `MockProvider`. */
   mockChat?: (ref: ModelRef) => ChatProvider;
   /** Instances returned for the `mock` STT/TTS providers. */
@@ -77,7 +79,7 @@ function builtInChatFactories(options: ModelRegistryOptions): Map<string, ChatPr
     return new OpenAICompatibleProvider({ ...common(ref, ctx), baseUrl: ref.endpoint, providerId: ref.provider });
   };
   return new Map<string, ChatProviderFactory>([
-    ["anthropic", (ref, ctx) => new AnthropicProvider({ ...common(ref, ctx), providerId: ref.provider })],
+    ["anthropic", (ref, ctx) => new AnthropicProvider({ ...common(ref, ctx), ...(options.anthropic ?? {}), providerId: ref.provider })],
     ["openai", (ref, ctx) => new OpenAIProvider({ ...common(ref, ctx), api: "chat", providerId: ref.provider })],
     ["openai-responses", (ref, ctx) => new OpenAIProvider({ ...common(ref, ctx), api: "responses", providerId: ref.provider })],
     [

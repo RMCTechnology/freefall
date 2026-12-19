@@ -32,8 +32,11 @@ import {
 export type AgentEvent =
   /** The user started speaking. `bargeIn` defaults to true while the agent is busy. */
   | { type: "speech.start"; utteranceId: string; at?: number; bargeIn?: boolean }
-  /** Interim transcript. `stablePrefix` is the part unlikely to change (FR-12). */
-  | { type: "transcript.partial"; utteranceId: string; text: string; stablePrefix?: string; lang?: Lang }
+  /**
+   * Interim transcript. `stablePrefix` is the part unlikely to change (FR-12). `paused` marks a pause in the
+   * speech: `text` is everything said so far and may well be the whole instruction.
+   */
+  | { type: "transcript.partial"; utteranceId: string; text: string; stablePrefix?: string; paused?: boolean; lang?: Lang }
   /** Final transcript of one utterance. An empty text means the speech contained no words. */
   | { type: "transcript.final"; utteranceId: string; text: string; lang?: Lang; endOfSpeechAt?: number }
   /** Typed instruction (FR-05); handled exactly like a final transcript. */
@@ -195,6 +198,8 @@ export interface TaskEndInfo {
   reason: string;
   /** What the agent told the user, if anything. */
   summary?: string;
+  /** The model provider's error when `reason` is `provider_error` (code and provider message, no screen content). */
+  providerError?: { code: string; message: string; provider?: string };
   turns: number;
   actions: number;
   durationMs: number;
@@ -224,7 +229,7 @@ export interface AgentConfig {
   historyTurns: number;
   /** One-line summaries of older steps kept in the context. */
   historySummaryLines: number;
-  /** Planner output cap per turn. */
+  /** Planner output cap per turn. Thinking counts toward it on models that think before they answer. */
   plannerMaxTokens: number;
   plannerTemperature: number;
   /** Planner turns allowed per task before the agent gives up. */
@@ -244,6 +249,8 @@ export interface AgentConfig {
   speculative: boolean;
   /** Words a stable prefix needs before planning starts. */
   speculativeMinWords: number;
+  /** Plan on the whole partial transcript when the speaker pauses, instead of waiting for the final one. */
+  speculativeOnPause: boolean;
   /** Extra stable words that restart a speculative turn which has produced nothing yet. */
   speculativeRestartWords: number;
   /** Actions that may run before the instruction is final. */
@@ -283,7 +290,7 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
   screenMaxChars: 14_000,
   historyTurns: 6,
   historySummaryLines: 30,
-  plannerMaxTokens: 1024,
+  plannerMaxTokens: 4096,
   plannerTemperature: 0,
   maxTurnsPerTask: 40,
   maxActionsPerTask: 200,
@@ -294,9 +301,11 @@ export const DEFAULT_AGENT_CONFIG: AgentConfig = {
   plannerRetryDelayMs: 150,
   speculative: true,
   speculativeMinWords: 3,
+  speculativeOnPause: true,
   speculativeRestartWords: 4,
   speculativeMaxActions: 1,
-  speculativeActionTypes: ["launch", "browser.navigate", "click", "browser.click", "scroll", "settle", "wait"],
+  // Waiting is not a first step: it does nothing for the user and holds up the turn that follows the final transcript.
+  speculativeActionTypes: ["launch", "browser.navigate", "click", "browser.click", "scroll"],
   pipelineDepth: 3,
   maxActionsPerMinute: MAX_ACTIONS_PER_MINUTE,
   actionTimeoutMs: DEFAULT_ACTION_TIMEOUT_MS,

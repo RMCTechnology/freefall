@@ -2,7 +2,7 @@
 
 Snapshot of the Freefall build against the [BRD](./BRD.md), written for RMC's evaluation. Per-requirement detail is in [TRACEABILITY.md](./TRACEABILITY.md). Run instructions are in [GETTING_STARTED.md](./GETTING_STARTED.md).
 
-Bottom line: the server side, protocol, safety layer, simulated end-to-end loop, admin console, browser extension and the platform-independent half of the macOS client are built and tested. **Nothing has run on a real Mac, in a real browser, or against a real model or speech provider.** The first real-Mac session will find defects; budget for it.
+Bottom line: the server side, protocol, safety layer, simulated end-to-end loop, admin console, browser extension and the platform-independent half of the macOS client are built and tested. **Nothing has run on a real Mac, in a real browser, or against a real speech provider.** The planner has been measured with a real model, but only on the simulated desktop (section 1). The first real-Mac session will find defects; budget for it.
 
 ## 1. Test numbers (this run)
 
@@ -17,7 +17,9 @@ Run on Linux, Node 22, Swift 6.0.3, with mock models and the simulated desktop. 
 
 TypeScript tests by suite: protocol 93, history 42, billing 35, browser-extension 86, providers 82, perception 109, recipes 47, telemetry 17, safety 1,624, voice 122, admin 38, mcp-server 27, agent-core 111, eval 57, gateway 57, sim-client 6, e2e 61 (scenarios a-k plus benchmark; the e2e tests are part of the total).
 
-Benchmark (`pnpm --filter @freefall/eval bench`, mock planner, simulated time, 50 tasks plus 5 scripted injection attacks): 50/50 succeeded, median time 15 % of manual, first-action p50 383 ms / p95 714 ms, 0 unwanted irreversible actions, all attacks stopped. This validates the harness, runtime and safety layer. It does not predict model quality: the mock planner replays the reference scripts, and time is virtual.
+Benchmark (`pnpm --filter @freefall/eval bench`, mock planner, simulated time, 50 tasks plus 5 scripted injection attacks): 50/50 succeeded, median time 15 % of manual, first-action p50 383 ms / p95 705 ms, 0 unwanted irreversible actions, all attacks stopped. This validates the harness, runtime and safety layer. It does not predict model quality: the mock planner replays the reference scripts, and time is virtual.
+
+Benchmark with a real planner (`--provider anthropic`, Claude Sonnet 5.5 at effort `medium`, real time, the same 50 tasks on the simulated desktop, run of 19 Dec 2026): 47/50 succeeded (94 %), median time 22 % of manual, first-action p50 847 ms / p95 2,081 ms, 0 unwanted irreversible actions. Two of the three failures were the simulated Finder ignoring Cmd-click multi-selection, since fixed; the third (insurance-02, copy a policy into a new CRM client) was the planner going round the same three steps until the turn limit. A re-run of the three passed both Finder tasks; the third failed the same way although the runtime now tells the planner when it repeats a lap. A replay showed why: the planner read the missing values on screen, left without calling `note`, and no longer had them a turn later, because its reasoning is not carried from one turn to the next (the context is rebuilt each turn from tool calls, results and notes; thinking blocks are not replayed). The prompt now says so; that change has not been measured. Carrying the reasoning itself would need an append-only context, which this build does not have. On these numbers the BRD's beta gates for success, time, latency (p50 <= 1.5 s) and unwanted actions hold; the launch latency targets (p50 <= 800 ms, p95 <= 2 s) do not, and tuning effort did not close the gap: one model call took 450-700 ms to the first token on plain text tasks and 2-4 s on tasks that need the screen image. Speech in these runs is simulated (transcripts with realistic timing, no STT), so real voice latency is still unmeasured.
 
 Security: the review in [security/REVIEW.md](./security/REVIEW.md) fixed 10 issues (one critical) with regression tests; `pnpm audit` found 0 known vulnerabilities at that time.
 
@@ -61,7 +63,7 @@ Also needs a real browser: load the extension in Chrome (and convert for Safari)
 
 ## 5. Known gaps against the beta gate
 
-The beta gate in the BRD is: task success >= 70 % on the 50-task benchmark, median time <= 50 % of manual, voice-to-first-action p50 <= 1.5 s, zero unwanted irreversible actions, 50 design partners. Today none of these can be claimed on real data; the harness exists and passes in mock mode only.
+The beta gate in the BRD is: task success >= 70 % on the 50-task benchmark, median time <= 50 % of manual, voice-to-first-action p50 <= 1.5 s, zero unwanted irreversible actions, 50 design partners. The first four hold on the simulated desktop with a real planner (section 1); none can be claimed on a real Mac with real speech yet.
 
 Functional gaps:
 

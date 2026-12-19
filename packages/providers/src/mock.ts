@@ -29,6 +29,8 @@ export interface MockTurn {
   steps: MockStep[];
   /** Defaults to `tool_use` when the turn has tool calls, else `end`. */
   stopReason?: StopReason;
+  /** The provider's own stop reason, such as `refusal`. */
+  rawStopReason?: string;
   /** Defaults to an estimate of ~4 characters per token. */
   usage?: Partial<ChatUsage>;
   /** Overrides the provider's first-token latency for this turn. */
@@ -218,7 +220,9 @@ export class MockProvider implements ChatProvider {
     usage.outputTokens = turn.usage?.outputTokens ?? Math.ceil(outputChars / 4);
     const stopReason = turn.stopReason ?? (toolIndex > 0 ? "tool_use" : "end");
     yield { type: "usage", usage: { ...usage } };
-    yield { type: "done", stopReason, usage: { ...usage }, metrics: snapshot(), provider: this.provider, model: this.model };
+    const done: ChatStreamEvent = { type: "done", stopReason, usage: { ...usage }, metrics: snapshot(), provider: this.provider, model: this.model };
+    if (turn.rawStopReason !== undefined) done.rawStopReason = turn.rawStopReason;
+    yield done;
   }
 }
 

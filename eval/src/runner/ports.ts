@@ -16,6 +16,7 @@ import {
   createAgentSession,
   type AgentConfig,
   type AgentHooks,
+  type LocalTime,
   type PlannerModel,
 } from "@freefall/agent-core";
 import { createPerceptionStore } from "@freefall/perception";
@@ -73,6 +74,8 @@ export interface PortOptions {
   workspaceId: string;
   config?: Partial<AgentConfig>;
   hooks: AgentHooks;
+  /** The simulated user's local time (the desktop's date, not the host's). */
+  localTime?: () => LocalTime;
 }
 
 /** Drive `AgentRuntime` directly (deterministic with virtual time). */
@@ -93,6 +96,7 @@ export function createRuntimePort(options: PortOptions): AgentPort & { runtime: 
     capabilities: { screenRecording: true, overlays: true },
     hooks: options.hooks,
     ...(options.config !== undefined ? { config: options.config } : {}),
+    ...(options.localTime !== undefined ? { localTime: options.localTime } : {}),
   });
   return {
     kind: "runtime",
@@ -159,6 +163,7 @@ export function createRuntimePort(options: PortOptions): AgentPort & { runtime: 
             utteranceId: event.utteranceId,
             text: event.text,
             ...(event.stablePrefix !== undefined ? { stablePrefix: event.stablePrefix } : {}),
+            ...(event.paused === true ? { paused: true } : {}),
             ...(event.lang !== undefined ? { lang: event.lang } : {}),
           });
           return;
@@ -278,7 +283,7 @@ export function createSessionPort(options: PortOptions): AgentPort {
       axDiff: true,
       audioOutput: true,
       overlays: true,
-      scripts: true,
+      scripts: false,
       maxFps: 10,
     },
     plan: { tier: "business", minutesUsed: 0, minutesIncluded: 6000, percentUsed: 0 },

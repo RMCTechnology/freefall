@@ -18,6 +18,16 @@ function goBack(ctx: AppCtx<BrowserAppState>): void {
   ctx.desktop.navigateTab(tab, previous);
 }
 
+/** Activate the tab `step` positions from the active one, wrapping around. */
+function cycleTab(ctx: AppCtx<BrowserAppState>, step: 1 | -1): boolean {
+  const browser = ctx.desktop.state.browser;
+  const index = browser.tabs.findIndex((t) => t.tabId === browser.activeTabId);
+  if (index < 0) return true;
+  const next = browser.tabs[(index + step + browser.tabs.length) % browser.tabs.length];
+  if (next !== undefined) browser.activeTabId = next.tabId;
+  return true;
+}
+
 function submitAddress(ctx: AppCtx<BrowserAppState>): void {
   const browser = ctx.desktop.state.browser;
   const draft = browser.addressDraft?.trim();
@@ -61,6 +71,16 @@ export const browserApp: NativeAppDef<BrowserAppState> = {
         }),
       ], { layout: "row" }),
     ];
+    if (browser.bookmarks.length > 0) {
+      nodes.push(
+        ui.group(
+          "bookmarks",
+          t("Bookmarks", "Yer İmleri"),
+          browser.bookmarks.map((b, i) => ui.button(`bookmark.${i}`, `${b.title} (${new URL(b.url).host})`, () => void desktop.openUrl(b.url))),
+          { layout: "row" },
+        ),
+      );
+    }
     if (active !== undefined) {
       // The page itself comes through the extension (DOM); the AX web area only names it.
       nodes.push({ key: "webarea", role: "AXWebArea", label: desktop.tabTitle(active), height: 600, children: [ui.text("webarea.title", desktop.tabTitle(active))] });
@@ -81,11 +101,37 @@ export const browserApp: NativeAppDef<BrowserAppState> = {
         ctx.focus("address");
         return true;
       }
+      case "cmd+w": {
+        // Close the active tab; like Chrome, the tab to its right (else its left) becomes active.
+        const browser = ctx.desktop.state.browser;
+        const index = browser.tabs.findIndex((t) => t.tabId === browser.activeTabId);
+        if (index < 0) return true;
+        browser.tabs.splice(index, 1);
+        const next = browser.tabs[index] ?? browser.tabs[index - 1];
+        browser.activeTabId = next?.tabId ?? 0;
+        return true;
+      }
       case "cmd+[":
         goBack(ctx);
         return true;
-      default:
-        return false;
+      case "ctrl+tab":
+      case "cmd+alt+right":
+      case "cmd+shift+]":
+        return cycleTab(ctx, 1);
+      case "ctrl+shift+tab":
+      case "cmd+alt+left":
+      case "cmd+shift+[":
+        return cycleTab(ctx, -1);
+      default: {
+        // Cmd+1…Cmd+8 pick a tab by position, Cmd+9 the last one (as in Chrome).
+        const digit = /^cmd\+([1-9])$/.exec(chord);
+        if (digit === null) return false;
+        const browser = ctx.desktop.state.browser;
+        const n = Number(digit[1]);
+        const tab = n === 9 ? browser.tabs.at(-1) : browser.tabs[n - 1];
+        if (tab !== undefined) browser.activeTabId = tab.tabId;
+        return true;
+      }
     }
   },
 };

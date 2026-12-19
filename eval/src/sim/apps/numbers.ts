@@ -24,6 +24,8 @@ export interface NumbersState {
   saved: boolean;
   /** Folder where the document lives (for exports). */
   folder: string;
+  /** Path of the last export, shown in the window so the result is visible without opening Finder. */
+  exportedTo?: string;
 }
 
 export const COLUMNS = ["A", "B", "C", "D", "E", "F", "G"] as const;
@@ -248,6 +250,7 @@ function exportCsv(ctx: AppCtx<NumbersState>): boolean {
   if (finder === undefined) return false;
   const path = `${s.folder}/${s.docName.replace(/\.numbers$/i, "")}.csv`;
   if (!finder.entries.some((e) => e.path === path)) finder.entries.push({ path, kind: "file", size: 4, modified: "16 Dec 2026" });
+  s.exportedTo = path;
   return true;
 }
 
@@ -312,6 +315,7 @@ export const numbersApp: NativeAppDef<NumbersState> = {
         submit: () => moveSelection(s, 0, 1),
       }),
       { key: "table", role: "AXTable", label: sheet.name, children: tableRows },
+      ...(s.exportedTo !== undefined ? [ui.text("exported", `${t("Exported to", "Dışa aktarıldı:")} ${s.exportedTo.replace(/^\/Users\/me\//, "~/")}`)] : []),
     ];
   },
   menu(ctx, path) {

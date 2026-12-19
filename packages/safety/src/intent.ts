@@ -145,15 +145,22 @@ function isNegated(tokens: readonly string[], at: number, p: Phrase): boolean {
  */
 export function assessIntent(userRequest: string, riskCategory: RiskCategory): IntentAssessment {
   if (riskCategory === "none" || riskCategory === "credential" || riskCategory === "payment") return "not_applicable";
-  const tokens = tokenize(stripBenignNegations(userRequest));
-  if (tokens.length === 0) return "unclear";
-  const found = occurrences(tokens, INTENT_LEXICON[riskCategory]);
+  // Negation is read within one sentence or instruction: "…instead of 10\nHer email is…" must not
+  // turn "email" into a negated send.
+  const clauses = splitClauses(stripBenignNegations(userRequest)).map(tokenize).filter((t) => t.length > 0);
+  if (clauses.length === 0) return "unclear";
+  const found = clauses.flatMap((tokens) => occurrences(tokens, INTENT_LEXICON[riskCategory]));
   if (found.length === 0) return "unclear";
   const negated = found.filter((o) => o.negated).length;
   if (negated === 0) return "matches";
   // The user's last word wins when it is a "don't" ("draft a reply but do not send it"). An earlier
   // "don't" followed by a later go-ahead is mixed, and is left to an explicit confirmation.
   return found[found.length - 1]!.negated ? "contradicts" : "unclear";
+}
+
+/** Split on line breaks (separate instructions) and sentence ends; dots inside addresses and numbers stay. */
+function splitClauses(text: string): string[] {
+  return text.split(/\n+|[.!?;]+(?=\s|$)/);
 }
 
 /** Remove idioms that contain a negator but do not negate the action ("don't forget to send", "why don't you send"). */

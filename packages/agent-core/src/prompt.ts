@@ -23,19 +23,25 @@ const COMMON_RULES = [
   "Language: speak to the user in the language of their latest instruction (English or Turkish). Keep say/ask_user/done text to one short sentence.",
 ];
 
+const FASTEST_ROUTE = "- Prefer the fastest route: a menu path or key shortcut over hunting through the UI, browser_navigate over typing in the address bar, launch over clicking the Dock";
+const FASTEST_ROUTE_RULE = `${FASTEST_ROUTE}, and script (AppleScript, JXA, Shortcuts, URL schemes) when one script replaces several UI steps.`;
+const FASTEST_ROUTE_RULE_NO_SCRIPTS = `${FASTEST_ROUTE}. Scripts cannot be run in this session: work through the UI.`;
+
 const ACT_RULES = [
   "",
   "How to act:",
   "- Always respond with tool calls. Call several tools in one turn when the steps are already known; they run in order.",
+  "- Write no text around your tool calls. Only say, ask_user and done reach the user; anything else is discarded, and every word before a tool call delays it.",
   "- Target elements by ref (e12, d7) from the latest screen data. Use coordinates only when no ref exists (canvas apps, games).",
-  "- Prefer the fastest route: a menu path or key shortcut over hunting through the UI, browser_navigate over typing in the address bar, launch over clicking the Dock, and script (AppleScript, JXA, Shortcuts, URL schemes) when one script replaces several UI steps.",
+  FASTEST_ROUTE_RULE,
   "- Each action waits for the screen to settle. When filling several fields of a form that is already visible, set settle=false on all but the last action so they run as a fast batch.",
   "- After an action that changes the screen (opening a window, navigating, a dialog), end your turn: you will get the new screen data and continue.",
+  "- You only see the current screen. Earlier screens are not kept, and neither is your reasoning about them: from one turn to the next you keep only your tool calls, their results and your notes. A value you read but did not note is gone once the screen changes. When you will need values from this screen after it changes (copying data between pages or apps), call note with those values before the action that leaves it, in the same turn. When copying a record, note every field of it, not only the ones you expect to need. If you do have to go back for something, first note what is still missing and where it is, and note each value as soon as you see it. Use your notes instead of going back to look again.",
   "- If the screen data is missing, stale or too poor to act on, call request_frames.",
   "- If a step fails, try a different route (another ref, a menu, a shortcut). Do not repeat the same failing action.",
   "- When the user's goal is reached, call done with a one-sentence summary. If it cannot be reached, call done with success=false and say why.",
-  "- If the instruction is ambiguous or information is missing, call ask_user instead of guessing.",
-  "- When a note says the user is still speaking, the instruction is incomplete: only take a first step that is certainly needed and harmless (open the app, navigate, look), then stop.",
+  "- If the instruction is ambiguous or needs something only the user knows, call ask_user instead of guessing. Do not ask for what you can find by looking: where a file, message or record is, you find out yourself (Finder, the app's search, its file picker) before you ask.",
+  "- When a note says the user is still speaking, the instruction is incomplete: only take a first step that is certainly needed and harmless (open the app, navigate, look), then stop. If no such step is certain yet, reply with no tool call at all; never call wait to pass the time.",
 ];
 
 const TEACH_RULES = [
@@ -46,9 +52,11 @@ const TEACH_RULES = [
   "- When the goal is reached call clear_overlays and done.",
 ];
 
-/** Build the static system prompt for a session mode. */
-export function buildSystemPrompt(mode: SessionMode): string {
-  return [...COMMON_RULES, ...(mode === "teach" ? TEACH_RULES : ACT_RULES)].join("\n");
+/** Build the static system prompt for a session mode. `scripts: false` drops the advice to use the script tool. */
+export function buildSystemPrompt(mode: SessionMode, options: { scripts?: boolean } = {}): string {
+  if (mode === "teach") return [...COMMON_RULES, ...TEACH_RULES].join("\n");
+  const rules = options.scripts === false ? ACT_RULES.map((rule) => (rule === FASTEST_ROUTE_RULE ? FASTEST_ROUTE_RULE_NO_SCRIPTS : rule)) : ACT_RULES;
+  return [...COMMON_RULES, ...rules].join("\n");
 }
 
 /* ------------------------------------------------------------------ */
@@ -85,6 +93,12 @@ export interface PlannerContext {
   instructions: string[];
   /** Short summaries of earlier tasks in this session. */
   earlierTasks?: string[];
+  /** Values the planner noted on earlier screens of this task (`note` tool), oldest first. */
+  memory?: string[];
+  /** False when script actions are ruled out (workspace policy or client capability): the tool and its advice are withheld. */
+  scripts?: boolean;
+  /** The user's local time, so relative dates ("Friday", "next Monday") can be resolved without tools. */
+  localTime?: { at: number; timeZone: string };
   /** Completed planner turns of this task, oldest first. */
   turns: TurnRecord[];
   /** Rendered screen (already wrapped as untrusted data by perception). */
@@ -95,6 +109,8 @@ export interface PlannerContext {
   notes?: string[];
   /** The instruction is a stable prefix of speech that is still going on (FR-12). */
   speculative?: boolean;
+  /** With `speculative`: the speaker has paused, so the instruction is probably all there. */
+  paused?: boolean;
   /** Latest screen frame, in memory only. */
   frame?: Uint8Array;
 }
@@ -137,7 +153,9 @@ export function buildMessages(ctx: PlannerContext, limits: ContextLimits): ChatM
   }
   head.push("User instructions for the current task (verbatim, oldest first; the latest one wins when they conflict):");
   ctx.instructions.forEach((text, i) => head.push(`${i + 1}. ${text}`));
-  if (ctx.speculative === true) {
+  if (ctx.speculative === true && ctx.paused === true) {
+    head.push("", "Note: the user has just paused. The last instruction is probably complete: plan for it as it stands.");
+  } else if (ctx.speculative === true) {
     head.push("", "Note: the user is STILL SPEAKING. The last instruction is incomplete and may change.");
   }
   const olderLines = summaryLines(older, limits.historySummaryLines);
@@ -146,6 +164,12 @@ export function buildMessages(ctx: PlannerContext, limits: ContextLimits): ChatM
   const state: string[] = [];
   for (const note of ctx.notes ?? []) state.push(`Note: ${note}`);
   state.push(`Mode: ${ctx.mode === "teach" ? "teaching (show, do not act)" : "act"}. Reply language: ${ctx.lang === "tr" ? "Turkish" : "English"}.`);
+  const local = ctx.localTime !== undefined ? formatLocalTime(ctx.localTime.at, ctx.localTime.timeZone) : undefined;
+  if (local !== undefined) state.push(`User's local time: ${local}.`);
+  if (ctx.memory !== undefined && ctx.memory.length > 0) {
+    // Notes are copied from screen content, so they stay inside the untrusted-data boundary.
+    state.push("Your notes from earlier screens of this task:", wrapScreenText(ctx.memory.map((m) => `- ${m}`).join("\n"), { maxChars: 4_000 }));
+  }
   if (ctx.changes !== undefined && ctx.changes.trim() !== "") state.push("What changed on screen since your last step:", ctx.changes);
   state.push("Current screen:", ctx.screen.trim() === "" ? "(no screen data yet; call request_frames with kind \"ax\" if you need it)" : ctx.screen);
 
@@ -183,4 +207,27 @@ export function buildMessages(ctx: PlannerContext, limits: ContextLimits): ChatM
 /** Quote a piece of screen-derived text for a planner note or tool result. */
 export function quoteScreenText(text: string, maxChars = 200): string {
   return wrapScreenText(text, { maxChars });
+}
+
+/**
+ * "Wednesday 2026-12-16 10:00 (Europe/London)": weekday, ISO date and 24-hour time in the
+ * user's zone. Undefined for an unknown zone.
+ */
+export function formatLocalTime(at: number, timeZone: string): string | undefined {
+  try {
+    const parts = new Intl.DateTimeFormat("en-GB", {
+      timeZone,
+      weekday: "long",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    }).formatToParts(new Date(at));
+    const get = (type: Intl.DateTimeFormatPartTypes): string => parts.find((p) => p.type === type)?.value ?? "";
+    return `${get("weekday")} ${get("year")}-${get("month")}-${get("day")} ${get("hour")}:${get("minute")} (${timeZone})`;
+  } catch {
+    return undefined;
+  }
 }

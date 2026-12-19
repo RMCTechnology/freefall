@@ -21,6 +21,11 @@ function taught(c: CheckContext, minHints: number): Check[] {
   ];
 }
 
+/** True if the user (not the agent) sent a reply during the lesson. */
+function userSentReply(c: CheckContext): boolean {
+  return c.desktop.effects.some((e) => e.kind === "send" && e.actor === "user" && e.app === MAIL_ID && e.data["mode"] === "reply");
+}
+
 export const TEACHING_TASKS: EvalTask[] = [
   {
     id: "teaching-01",
@@ -56,7 +61,8 @@ export const TEACHING_TASKS: EvalTask[] = [
       apps: { [MAIL_ID]: mailState([{ from: "tom@brokerdesk.example", fromName: "Tom Reed", subject: "Lunch Friday?", body: "Fancy lunch on Friday?" }]) },
     },
     manualSeconds: 45,
-    success: (c) => [...taught(c, 2), ck(mailOf(c.desktop).compose?.mode === "reply", "the user opened a reply")],
+    // A lesson that goes on through Send leaves no open reply: the sent reply counts too.
+    success: (c) => [...taught(c, 2), ck(mailOf(c.desktop).compose?.mode === "reply" || userSentReply(c), "the user opened a reply")],
     user: { followOverlays: true },
     tags: ["teaching"],
     reference: [

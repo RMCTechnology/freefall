@@ -116,6 +116,8 @@ export interface BrowserState {
   nextTabId: number;
   /** Text typed into the address bar but not yet submitted. */
   addressDraft?: string;
+  /** Bookmarks bar: the sites the user works with (a real broker bookmarks its CRM and insurer portals). */
+  bookmarks: { title: string; url: string }[];
 }
 
 /** Complete, JSON-serialisable desktop state. */
@@ -171,6 +173,8 @@ export interface DesktopSeed {
   web?: Record<string, unknown>;
   /** URLs of open tabs (first is active). */
   tabs?: string[];
+  /** Bookmarks bar entries. Default: one per seeded web app (`web` keys), at its root URL. */
+  bookmarks?: { title: string; url: string }[];
   clipboard?: string;
 }
 
@@ -211,6 +215,8 @@ export class SimDesktop {
   readonly #now: () => number;
   #actionCtx: ActionContext = { actor: "user", confirmed: false };
   #pendingEffects: SimEffect[] | undefined;
+  /** The text field whose whole content is selected (Cmd-A), until the next input: typing replaces it. */
+  #selectedAll: string | undefined;
 
   constructor(registry: AppRegistry, state: DesktopState, now: () => number) {
     this.registry = registry;
@@ -236,7 +242,17 @@ export class SimDesktop {
       installed,
       apps,
       web,
-      browser: { tabs, activeTabId: tabs[0]?.tabId ?? 0, nextTabId: tabs.length + 1 },
+      browser: {
+        tabs,
+        activeTabId: tabs[0]?.tabId ?? 0,
+        nextTabId: tabs.length + 1,
+        bookmarks:
+          seed.bookmarks ??
+          Object.keys(seed.web ?? {}).flatMap((host) => {
+            const def = registry.web.get(host);
+            return def === undefined ? [] : [{ title: def.name, url: `https://${host}/` }];
+          }),
+      },
       focus: {},
       refs: {},
       nextRef: 1,
@@ -620,6 +636,9 @@ export class SimDesktop {
   }
 
   #apply(action: Action): Omit<ApplyOutcome, "effects"> {
+    // A selection lasts until the next input; only typing and keys can use it.
+    const selection = this.#selectedAll;
+    if (action.type !== "key") this.#selectedAll = undefined;
     const ok = (resolvedBy: ApplyOutcome["resolvedBy"] = "none"): Omit<ApplyOutcome, "effects"> => ({ status: "ok", resolvedBy });
     const fail = (code: ActionErrorCode, message: string): Omit<ApplyOutcome, "effects"> => ({ status: "failed", error: { code, message }, resolvedBy: "none" });
     switch (action.type) {
@@ -636,7 +655,7 @@ export class SimDesktop {
         if (binding.ui.enabled === false) return fail("target_disabled", "element is disabled");
         if (binding.ui.setValue !== undefined) this.state.focus[this.state.frontmost] = binding.ui.key;
         if (action.clickCount >= 2 && binding.ui.open !== undefined) binding.ui.open();
-        else binding.ui.press?.();
+        else binding.ui.press?.(action.modifiers);
         return ok(resolved.by);
       }
       case "type": {
@@ -652,7 +671,7 @@ export class SimDesktop {
             else binding.ui.press?.();
           }
         }
-        this.#typeText(action.text, action.clearFirst);
+        this.#typeText(action.text, action.clearFirst || (selection !== undefined && selection === this.#focusedFieldId()));
         return ok(by);
       }
       case "key": {
@@ -809,15 +828,33 @@ export class SimDesktop {
     }
   }
 
+  /** Identity of the focused editable text field, native or in the active page. */
+  #focusedFieldId(): string | undefined {
+    const page = this.#focusedWeb();
+    if (page !== undefined) return page.binding.web.input !== undefined ? `tab:${this.activeTab()?.tabId ?? ""}:${page.binding.web.key}` : undefined;
+    const binding = this.#focusedBinding();
+    return binding?.ui.setValue !== undefined ? `${this.state.frontmost}:${binding.ui.key}` : undefined;
+  }
+
   #pressKey(chord: string): void {
     const bundleId = this.state.frontmost;
     const def = this.#def(bundleId);
+    const field = this.#focusedFieldId();
+    // Whether the focused field's whole content is selected, so that this key replaces it.
+    const replaces = field !== undefined && this.#selectedAll === field;
+    this.#selectedAll = undefined;
+    if (chord === "cmd+a" && field !== undefined) {
+      // In a text field Cmd-A selects its content; it never reaches the app's own shortcuts.
+      this.#selectedAll = field;
+      return;
+    }
     if (def.key?.(this.appCtx(bundleId), chord) === true) return;
     const page = this.#focusedWeb();
     if (page !== undefined) {
       if (chord === "return") this.#submitWeb(page.binding);
-      else if (chord === "delete" && page.binding.web.input !== undefined) page.binding.web.input((page.binding.web.value ?? "").slice(0, -1));
-      else if (/^(?:shift\+)?.$/u.test(chord)) this.#typeText(chord.startsWith("shift+") ? chord.slice(-1).toUpperCase() : chord, false);
+      else if (chord === "delete" && page.binding.web.input !== undefined) page.binding.web.input(replaces ? "" : (page.binding.web.value ?? "").slice(0, -1));
+      else if (chord === "cmd+v" && page.binding.web.input !== undefined) this.#typeText(this.state.clipboard, replaces);
+      else if (/^(?:shift\+)?.$/u.test(chord)) this.#typeText(chord.startsWith("shift+") ? chord.slice(-1).toUpperCase() : chord, replaces);
       return;
     }
     const rendered = this.renderAx();
@@ -838,7 +875,7 @@ export class SimDesktop {
         else if (focused?.ui.setValue !== undefined && focused.ui.role === "AXTextArea") focused.ui.setValue(`${focused.ui.value ?? ""}\n`);
         return;
       case "delete":
-        if (focused?.ui.setValue !== undefined && focused.ui.secure !== true) focused.ui.setValue((focused.ui.value ?? "").slice(0, -1));
+        if (focused?.ui.setValue !== undefined && focused.ui.secure !== true) focused.ui.setValue(replaces ? "" : (focused.ui.value ?? "").slice(0, -1));
         return;
       case "cmd+c":
         if (focused?.ui.value !== undefined && focused.ui.secure !== true) this.state.clipboard = focused.ui.value;
@@ -850,14 +887,14 @@ export class SimDesktop {
         }
         return;
       case "cmd+v":
-        this.#typeText(this.state.clipboard, false);
+        this.#typeText(this.state.clipboard, replaces);
         return;
       case "cmd+a":
       case "escape":
         return;
       default: {
         const single = /^(?:shift\+)?(.)$/u.exec(chord);
-        if (single !== null) this.#typeText(chord.startsWith("shift+") ? (single[1] as string).toUpperCase() : (single[1] as string), false);
+        if (single !== null) this.#typeText(chord.startsWith("shift+") ? (single[1] as string).toUpperCase() : (single[1] as string), replaces);
       }
     }
   }

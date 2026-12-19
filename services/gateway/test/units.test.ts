@@ -103,6 +103,28 @@ describe("configuration", () => {
     expect(JSON.stringify(describeConfig(config))).not.toContain(SECRET);
   });
 
+  it("runs Anthropic models at medium effort unless told otherwise", async () => {
+    expect(loadConfig({ FREEFALL_JWT_HS256_SECRET: SECRET }).anthropicEffort).toBe("medium");
+    expect(loadConfig({ FREEFALL_JWT_HS256_SECRET: SECRET, FREEFALL_ANTHROPIC_EFFORT: "low" }).anthropicEffort).toBe("low");
+    expect(() => loadConfig({ FREEFALL_JWT_HS256_SECRET: SECRET, FREEFALL_ANTHROPIC_EFFORT: "fast" })).toThrow(ConfigError);
+
+    // The setting reaches the request the gateway's registry sends.
+    const bodies: Record<string, unknown>[] = [];
+    const fetch = (async (_url: unknown, init?: { body?: unknown }) => {
+      bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+      return new Response("", { status: 500 });
+    }) as unknown as typeof globalThis.fetch;
+    for (const effort of [undefined, "high"] as const) {
+      const services = createServices(parseConfig({ storage: "memory", jwtHs256Secret: SECRET, logLevel: "silent", ...(effort !== undefined ? { anthropicEffort: effort } : {}) }), {
+        logger: silentLogger,
+        providerOptions: { registryOptions: { fetch, apiKeys: { ANTHROPIC_API_KEY: "sk-test" } } },
+      });
+      for await (const _event of services.providers.registry.chat({ provider: "anthropic", model: "claude-sonnet-5-5", hosting: "cloud" }).stream({ messages: [{ role: "user", content: "hi" }] })) void _event;
+      await services.close();
+    }
+    expect(bodies.map((b) => b["output_config"])).toEqual([{ effort: "medium" }, { effort: "high" }]);
+  });
+
   it("rejects unsafe or incomplete configurations", () => {
     expect(() => parseConfig({})).toThrow(ConfigError);
     expect(() => parseConfig({ env: "production", devAuth: true, tlsTerminatedAtProxy: true })).toThrow(/dev auth/);

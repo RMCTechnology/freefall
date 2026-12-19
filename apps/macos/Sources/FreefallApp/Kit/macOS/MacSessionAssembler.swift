@@ -166,7 +166,7 @@ public struct MacSessionAssembler: SessionAssembler {
         let display = (NSScreen.screens.first ?? NSScreen.main).map {
             ClientInfo.Display(w: Double($0.frame.width), h: Double($0.frame.height), scale: Double($0.backingScaleFactor))
         }
-        return ClientInfo(platform: .macos, appVersion: AppInfo.version, osVersion: AppInfo.osVersion, display: display)
+        return ClientInfo(platform: .macos, appVersion: AppInfo.version, osVersion: AppInfo.osVersion, display: display, timeZone: TimeZone.current.identifier)
     }
 }
 #endif

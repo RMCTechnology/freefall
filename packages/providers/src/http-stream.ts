@@ -29,7 +29,7 @@ export type DecoderOutput =
   /** Partial usage; fields present override earlier values. */
   | { type: "usage"; usage: Partial<ChatUsage> }
   /** The model finished generating. */
-  | { type: "stop"; reason: StopReason; raw?: string }
+  | { type: "stop"; reason: StopReason; raw?: string; /** Content block types of the response, in order (diagnostics). */ blocks?: string[] }
   /** The provider reported an error inside the stream. */
   | { type: "failure"; error: ChatError }
   /** Explicit end-of-stream marker (e.g. `[DONE]`, `message_stop`). */
@@ -266,6 +266,7 @@ async function* runHttpStream(
     const parser = new SseParser();
     let stopReason: StopReason | null = null;
     let rawStop: string | undefined;
+    let blocks: string[] | undefined;
     let failure: ChatError | null = null;
     let ended = false;
 
@@ -280,6 +281,7 @@ async function* runHttpStream(
           case "stop":
             stopReason = out.reason;
             rawStop = out.raw;
+            blocks = out.blocks;
             break;
           case "failure":
             failure ??= out.error;
@@ -368,6 +370,7 @@ async function* runHttpStream(
     yield { type: "usage", usage: { ...usage } };
     const done: ChatStreamEvent = { type: "done", stopReason: stopReason ?? "end", usage: { ...usage }, metrics: snapshot(), provider, model };
     if (rawStop !== undefined) done.rawStopReason = rawStop;
+    if (blocks !== undefined) done.contentBlocks = blocks;
     yield done;
   } finally {
     for (const timer of timers.values()) clearTimeout(timer);

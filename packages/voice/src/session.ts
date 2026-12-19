@@ -203,8 +203,9 @@ export class RealtimeVoiceSession implements VoiceSession {
       if (this.#autoCancel) this.#cancelWhere((item) => item.interruptible);
     });
     t.on("partialTranscript", (e) => {
-      this.#emit({ type: "transcript.partial", utteranceId: e.utteranceId, text: e.text, lang: e.lang, stablePrefix: e.stablePrefix });
-      if (this.#forwardTranscripts) this.#out.send("transcript.partial", { utteranceId: e.utteranceId, text: e.text, lang: e.lang });
+      this.#emit({ type: "transcript.partial", utteranceId: e.utteranceId, text: e.text, lang: e.lang, stablePrefix: e.stablePrefix, ...(e.paused === true ? { paused: true } : {}) });
+      // The client has already shown this text; a pause adds nothing for it.
+      if (this.#forwardTranscripts && e.paused !== true) this.#out.send("transcript.partial", { utteranceId: e.utteranceId, text: e.text, lang: e.lang });
     });
     t.on("finalTranscript", (e) => {
       const event: VoiceEvent = {

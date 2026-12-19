@@ -67,6 +67,7 @@ logged — `describeConfig` reports them as `set`/`unset`).
 | `FREEFALL_OPERATOR_TOKEN` | – | Bearer token (≥ 16 chars) for `POST /v1/workspaces`. |
 | `FREEFALL_METRICS_TOKEN` | – | When set, `/metrics` requires this bearer token. |
 | `FREEFALL_CORS_ORIGINS` | – | Comma-separated origins allowed to call the HTTP API from a browser. |
+| `FREEFALL_ANTHROPIC_EFFORT` | `medium` | `low`…`max`: how much Anthropic models work before they answer (planner, guard, vision). Lower is faster. |
 | `FREEFALL_RESUME_WINDOW_MS` | `30000` | Grace window for reconnect + resume. |
 | `FREEFALL_IDLE_TIMEOUT_MS` | protocol default | Session ends with `idle_timeout` after no user activity. |
 | `FREEFALL_PING_INTERVAL_MS` | `10000` | WebSocket ping interval; a missed pong drops the socket (session stays resumable). |

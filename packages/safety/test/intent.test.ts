@@ -79,6 +79,16 @@ describe("assessIntent", () => {
     expect(assessIntent(request, risk)).toBe("unclear");
   });
 
+  it("reads negation within one sentence or instruction, not across them", () => {
+    // A correction ("instead of 10") followed by an answer ("Her email is ...") is not "don't send".
+    expect(assessIntent("Set up a call with Priya on Friday at 10 and invite her\nActually make it 11 instead of 10\nHer email is priya@brokerdesk.example", "send")).not.toBe("contradicts");
+    expect(assessIntent("Use 11 instead of 10. Email Bob the notes", "send")).toBe("matches");
+    // A real "don't" in its own sentence or instruction still wins.
+    expect(assessIntent("Draft a reply to Sam. Don't send it yet.", "send")).toBe("contradicts");
+    expect(assessIntent("Write the email to Bob\nactually do not send it", "send")).toBe("contradicts");
+    expect(assessIntent("Write to sam@example.com. Do not send it.", "send")).toBe("contradicts");
+  });
+
   it("Turkish noun forms are not negations", () => {
     expect(assessIntent("silme işlemini onayla", "delete")).not.toBe("contradicts");
     expect(assessIntent("gönderme tuşuna bas", "send")).not.toBe("contradicts");

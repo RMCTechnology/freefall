@@ -1,5 +1,5 @@
 import type { ActionGuard, GuardDecision, GuardInput } from "@freefall/protocol";
-import { fixturePolicy } from "@freefall/protocol/fixtures";
+import { fixtureAxSnapshot, fixturePolicy } from "@freefall/protocol/fixtures";
 import { createActionGuard, createInjectionDetector } from "@freefall/safety";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { guardEnrich } from "../src/index.ts";
@@ -181,6 +181,49 @@ describe("confirmation (FR-14)", () => {
   });
 });
 
+describe("a button that changed under a batch", () => {
+  // The editor's button reads "Add Event" until an invitee is typed; then it sends invitations.
+  const editor = (button: string, snapshotId: string) => {
+    const snapshot = fixtureAxSnapshot();
+    snapshot.snapshotId = snapshotId;
+    snapshot.root.children.find((n) => n.ref === "e5")!.label = button;
+    return snapshot;
+  };
+  const script = () => [
+    turn(call("type", { ref: "e2", text: "priya@brokerdesk.example", settle: false }), call("click", { ref: "e5" })),
+    turn(call("done", { summary: "Invited." })),
+  ];
+
+  it("reads the screen again before judging a click that follows batched typing", async () => {
+    const h = setup({ script: script(), snapshot: editor("Add Event", "ax-1") });
+    say(h, "invite priya@brokerdesk.example to the call");
+    await tick();
+    // Only the typing went out: the click waits for the screen the typing leaves behind.
+    expect(h.requests().map((r) => r.action.type)).toEqual(["type"]);
+    expect(h.requests()[0]).toMatchObject({ expectSettle: false, requiresConfirmation: false });
+
+    h.result();
+    await tick();
+    expect(h.requests()).toHaveLength(1);
+    expect(h.of("perception.request").at(-1)).toMatchObject({ kind: "ax.snapshot" });
+
+    h.runtime.handle({ type: "observation.ax", payload: { kind: "snapshot", snapshot: editor("Send Invitations", "ax-2") } });
+    await tick();
+    expect(h.requests()[1]).toMatchObject({ action: { type: "click", target: { ref: "e5" } }, requiresConfirmation: true, actionClass: "irreversible" });
+  });
+
+  it("does not click when the screen cannot be read again", async () => {
+    const h = setup({ script: script(), snapshot: editor("Add Event", "ax-1"), whenExhausted: "empty" });
+    say(h, "invite priya@brokerdesk.example to the call");
+    await tick();
+    h.result();
+    await tick(2_000); // no snapshot arrives
+    expect(h.requests().map((r) => r.action.type)).toEqual(["type"]);
+    const results = h.provider.requests[1]!.messages.filter((m) => m.role === "tool").map((m) => String(m.content));
+    expect(results[1]).toContain("not executed: the screen could not be read");
+  });
+});
+
 describe("hard blocks", () => {
   it("never types into a password field: veto with handoff, no action, ask the user", async () => {
     const h = setup({ script: [turn(call("type", { ref: "e6", text: "hunter2", step: "Type the password" }), call("click", { ref: "e5" }))] });
@@ -275,6 +318,26 @@ describe("guard", () => {
     await tick();
     expect(h.requests()).toHaveLength(0);
     expect(h.of("guard.veto")[0]!.ruleId).toBe("policy.scripts_disabled");
+  });
+
+  it("does not offer the script tool or its advice when scripts are ruled out", async () => {
+    const off = fixturePolicy();
+    off.allowScripts = false;
+    const without = setup({ policy: off, script: [turn(call("done", { summary: "ok" }))] });
+    say(without, "open mail");
+    await tick();
+    const request = without.provider.requests[0]!;
+    const names = request.tools!.map((t) => t.name);
+    expect(names).not.toContain("script");
+    expect(names).toEqual(expect.arrayContaining(["click", "menu", "key", "launch", "done"]));
+    expect(request.system).toContain("Scripts cannot be run in this session");
+    expect(request.system).not.toContain("AppleScript");
+
+    const withScripts = setup({ script: [turn(call("done", { summary: "ok" }))] });
+    say(withScripts, "open mail");
+    await tick();
+    expect(withScripts.provider.requests[0]!.tools!.map((t) => t.name)).toContain("script");
+    expect(withScripts.provider.requests[0]!.system).toContain("AppleScript");
   });
 });
 
@@ -459,6 +522,35 @@ describe("incremental planning on partial speech (FR-12)", () => {
     expect(h.ended).toHaveLength(0);
   });
 
+  it("does not pass the time with a wait while the user is still speaking", async () => {
+    const h = setup({ script: [turn(call("wait", { ms: 3000 })), turn(call("launch", { appName: "Mail" }))] });
+    partial(h, "email the report");
+    await tick(200);
+    expect(h.provider.calls).toBe(1);
+    expect(h.requests()).toHaveLength(0); // a running wait would hold up the turn that follows the final transcript
+
+    h.runtime.handle({ type: "transcript.final", utteranceId: "u1", text: "email the report to James with the subject Q4", lang: "en" });
+    await tick();
+    expect(h.provider.calls).toBe(2);
+    expect(h.requests()).toHaveLength(1);
+    expect(h.requests()[0]).toMatchObject({ action: { type: "launch" } });
+  });
+
+  it("takes a turn with nothing in it as a fine answer to half a sentence", async () => {
+    const h = setup({ script: [turn(), turn(call("launch", { appName: "Mail" }), call("done", { summary: "Mail is open." }))] });
+    partial(h, "email the report");
+    await tick(200);
+    expect(h.provider.calls).toBe(1);
+    expect(h.ended).toHaveLength(0);
+    expect(h.of("agent.say")).toHaveLength(0);
+
+    h.runtime.handle({ type: "transcript.final", utteranceId: "u1", text: "email the report to James", lang: "en" });
+    await tick();
+    expect(h.provider.calls).toBe(2);
+    expect(h.requests()).toHaveLength(1);
+    expect(h.ended).toHaveLength(0);
+  });
+
   it("restarts a speculative turn when the prefix was revised before anything ran", async () => {
     const h = setup({ firstTokenLatencyMs: 300, script: [turn(call("launch", { appName: "Mail" })), turn(call("launch", { appName: "Maps" }))] });
     partial(h, "open the mail");
@@ -481,6 +573,85 @@ describe("incremental planning on partial speech (FR-12)", () => {
     await tick(1100);
     expect(h.of("agent.say")[0]!.text).toBe("Mail is open.");
     expect(h.provider.calls).toBe(1);
+  });
+
+  const pause = (h: ReturnType<typeof setup>, text: string, stable: string) =>
+    h.runtime.handle({ type: "transcript.partial", utteranceId: "u1", text, stablePrefix: stable, paused: true, lang: "en" });
+
+  it("plans on everything said so far when the speaker pauses, and keeps the plan if that was all", async () => {
+    const h = setup({
+      script: [
+        turn(call("ask_user", { question: "Which app?" })),
+        turn(call("type", { ref: "e4", text: "Dear Tom", step: "Write the reply" }), call("done", { summary: "Written." })),
+      ],
+    });
+    partial(h, "write a reply", "write a reply to Tom");
+    await tick();
+    expect(h.provider.calls).toBe(1);
+    expect(h.of("agent.say")).toHaveLength(0); // parked: the user is still speaking
+
+    pause(h, "write a reply to Tom saying hello", "write a reply to Tom");
+    await tick();
+    // The parked question was planned on three words; the pause replaces it with a plan for the whole sentence.
+    expect(h.provider.calls).toBe(2);
+    expect(h.provider.requests[0]!.signal!.aborted).toBe(true);
+    const text = requestText(h.provider.requests[1]!);
+    expect(text).toContain("1. write a reply to Tom saying hello");
+    expect(text).toContain("has just paused");
+    expect(text).not.toContain("STILL SPEAKING");
+    expect(h.requests()).toHaveLength(0); // typing waits for the final transcript
+
+    h.runtime.handle({ type: "transcript.final", utteranceId: "u1", text: "Write a reply to Tom saying hello.", lang: "en" });
+    await tick();
+    expect(h.provider.calls).toBe(2); // no further round trip
+    expect(h.requests()).toHaveLength(1);
+    expect(h.requests()[0]).toMatchObject({ action: { type: "type", text: "Dear Tom" } });
+    expect(h.of("agent.say")).toHaveLength(0);
+  });
+
+  it("replans when the speaker goes on after a pause", async () => {
+    const h = setup({
+      script: [turn(call("type", { ref: "e4", text: "Dear Tom" })), turn(call("type", { ref: "e4", text: "Dear Tom and Ann" }))],
+    });
+    pause(h, "write a reply to Tom", "write a reply");
+    await tick();
+    expect(h.provider.calls).toBe(1);
+    // The stable prefix trails what was planned on at the pause: that is no reason to start over.
+    partial(h, "write a reply to", "write a reply to Tom and");
+    partial(h, "write a reply to Tom", "write a reply to Tom and Ann");
+    await tick();
+    expect(h.provider.calls).toBe(1);
+    expect(h.requests()).toHaveLength(0);
+
+    h.runtime.handle({ type: "transcript.final", utteranceId: "u1", text: "write a reply to Tom and Ann", lang: "en" });
+    await tick();
+    expect(h.provider.calls).toBe(2);
+    expect(requestText(h.provider.requests[1]!)).not.toContain("has just paused");
+    expect(h.requests()).toHaveLength(1);
+    expect(h.requests()[0]).toMatchObject({ action: { type: "type", text: "Dear Tom and Ann" } });
+  });
+
+  it("leaves a step that already ran alone when the speaker pauses", async () => {
+    const h = setup({ script: [turn(call("launch", { appName: "Mail" }), call("done", { summary: "Mail is open." }))] });
+    partial(h, "open the mail", "open the mail app");
+    await tick();
+    expect(h.requests()).toHaveLength(1);
+    pause(h, "open the mail app", "open the mail");
+    await tick();
+    expect(h.provider.calls).toBe(1);
+    expect(h.of("action.cancel")).toHaveLength(0);
+  });
+
+  it("needs fewer words at a pause, and ignores pauses when told to", async () => {
+    const off = setup({ config: { speculativeOnPause: false }, script: [turn(call("launch", { appName: "Mail" }))] });
+    pause(off, "open mail", "");
+    await tick(100);
+    expect(off.provider.calls).toBe(0);
+
+    const on = setup({ script: [turn(call("launch", { appName: "Mail" }))] });
+    pause(on, "open mail", "");
+    await tick(100);
+    expect(on.provider.calls).toBe(1); // two words are enough once the speaker has paused
   });
 
   it("can be disabled", async () => {

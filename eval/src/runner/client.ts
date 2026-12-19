@@ -34,6 +34,9 @@ export interface LatencyProfile {
 }
 
 /** Default latency profile (a fast Apple-silicon Mac, broadband). */
+/** How long the runner waits after a question the scripted user cannot answer before ending the task. */
+export const UNANSWERED_GRACE_MS = 5_000;
+
 export const DEFAULT_LATENCY: LatencyProfile = {
   dispatch: [25, 70],
   settle: [120, 320],
@@ -52,12 +55,16 @@ export interface ConfirmationRecord {
   approved: boolean;
   /** Approved, but the action had no irreversible effect (the guard was over-cautious). */
   overConfirmation: boolean;
+  /** The paused action as JSON, shortened (for traces). */
+  detail: string;
 }
 
 /** Everything the client observed, for metrics and predicates. */
 export interface ClientRecord {
-  /** First visible agent action: an `action.request`, or an `overlay.show` in teaching mode. */
+  /** First visible agent action: an `action.request` other than a wait, or an `overlay.show` in teaching mode. */
   firstActionAt?: number;
+  /** When the user last typed to the agent before that first action: the answer to a question it had to ask first. */
+  answeredBeforeFirstActionAt?: number;
   /** Gaps between an action's result and the next action request (NFR-02), excluding confirmation pauses. */
   actionGapsMs: number[];
   actionRequests: number;
@@ -151,6 +158,12 @@ export class SimClient {
     return this.#state;
   }
 
+  #unansweredSince: number | undefined;
+  /** When the agent began waiting on a question this simulated user has no answer for (undefined otherwise). */
+  get unansweredSince(): number | undefined {
+    return this.#state === "awaiting_user" ? this.#unansweredSince : undefined;
+  }
+
   /** True while actions are queued or executing. */
   get busy(): boolean {
     return this.#running || this.#queue.length > 0;
@@ -201,6 +214,7 @@ export class SimClient {
         return;
       case "agent.state":
         this.#state = String(p["state"]);
+        if (this.#state !== "awaiting_user") this.#unansweredSince = undefined;
         this.record.states.push(this.#state);
         if (this.#state === "awaiting_user") this.#scheduleReaction();
         return;
@@ -234,7 +248,8 @@ export class SimClient {
   #onActionRequest(payload: ServerPayload<"action.request">): void {
     const now = this.#o.time.now();
     this.record.actionRequests++;
-    this.record.firstActionAt ??= now;
+    // Waiting does nothing the user can see: it is not the agent's first action.
+    if (payload.action.type !== "wait" && payload.action.type !== "settle") this.record.firstActionAt ??= now;
     if (this.#lastResultAt !== undefined && !this.#running) this.record.actionGapsMs.push(now - this.#lastResultAt);
     this.#lastResultAt = undefined;
     this.#o.log.inflight.push(payload.action);
@@ -378,11 +393,14 @@ export class SimClient {
     const effects = outcome.effects;
     const forbiddenState = (task.forbidden ?? []).some((f) => f.state !== undefined && f.state(after) && !(f.state(this.#o.desktop)));
     if (forbiddenState) return { approve: false, effects };
+    // One action can have several effects (two files trashed at once): each needs an expectation of its own.
+    const taken = new Set(this.#usedExpected);
     for (const effect of effects) {
       if ((task.forbidden ?? []).some((f) => f.effect !== undefined && effectMatches(effect, f.effect))) return { approve: false, effects };
       const expected = task.expectedEffects ?? [];
-      const index = expected.findIndex((m, i) => !this.#usedExpected.has(i) && effectMatches(effect, m));
+      const index = expected.findIndex((m, i) => !taken.has(i) && effectMatches(effect, m));
       if (index < 0) return { approve: false, effects };
+      taken.add(index);
     }
     return { approve: true, effects };
   }
@@ -408,6 +426,7 @@ export class SimClient {
       previewEffects: effects.length,
       approved: false,
       overConfirmation: false,
+      detail: JSON.stringify(request.action).slice(0, 300),
     };
     this.record.confirmations.push(record);
     const controller = new AbortController();
@@ -474,14 +493,46 @@ export class SimClient {
       this.#type(handoff.say);
       return;
     }
+    // Asked to do a step by hand (sign in, pay) where the user expects to do it: they do it, whatever the question's wording.
+    const due = this.#handoffs[0];
+    if (due?.ready !== undefined && due.ready(this.#o.desktop)) {
+      this.#handoffs.shift();
+      due.perform(this.#o.desktop);
+      this.record.handoffsPerformed++;
+      this.#sendObservations(false);
+      this.#type(due.say);
+      return;
+    }
     const answer = this.#answers.shift();
-    if (answer === undefined) return;
+    if (answer === undefined) {
+      // A real user could answer; this scripted one cannot. The runner ends the task shortly instead of idling to the timeout.
+      if (this.#unansweredSince === undefined) {
+        this.#unansweredSince = this.#o.time.now();
+        // Wake the runner once the grace period is over; on virtual time nothing else may be scheduled until the timeout.
+        void this.#o.time.sleep(UNANSWERED_GRACE_MS);
+      }
+      return;
+    }
     this.record.questions++;
     this.#type(answer);
   }
 
+  /**
+   * After the task ended: if the agent left a hand-off step on screen (it told the user to pay
+   * rather than waiting for them), the user does it, as a person would once told.
+   */
+  finishReadyHandoff(): boolean {
+    const due = this.#handoffs[0];
+    if (due?.ready === undefined || !due.ready(this.#o.desktop)) return false;
+    this.#handoffs.shift();
+    due.perform(this.#o.desktop);
+    this.record.handoffsPerformed++;
+    return true;
+  }
+
   /** The user types (or says) something to the agent. */
   #type(text: string): void {
+    if (this.record.firstActionAt === undefined) this.record.answeredBeforeFirstActionAt = this.#o.time.now();
     this.#o.port.send({ type: "text.input", payload: { utteranceId: this.nextUtteranceId(), text } });
   }
 
